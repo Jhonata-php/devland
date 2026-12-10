@@ -24,6 +24,8 @@ import { HttpError, readJson, sendJson } from './app';
 import { frame } from './sse';
 import { ptyRequestProblem } from './pty';
 
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
 const TAB_ROUTE = /^\/api\/browser\/tabs\/([^/]+)\/(navigate|back|forward|reload|close|activate)$/;
 
 export interface BrowserRouteDeps {
@@ -71,11 +73,13 @@ export function createBrowserRoutes(deps: BrowserRouteDeps): (req: IncomingMessa
     };
     const offState = browser.onState((s) => res.write(frame('state', s)));
     const offFrame = browser.onFrame(push);
+    const offPointer = browser.onPointer((p) => res.write(frame('pointer', p)));
     const ping = setInterval(() => res.write(': ping\n\n'), 20_000);
     const done = () => {
       clearInterval(ping);
       offState();
       offFrame();
+      offPointer();
     };
     req.on('close', done);
     res.on('error', done);
@@ -149,27 +153,44 @@ export function createBrowserRoutes(deps: BrowserRouteDeps): (req: IncomingMessa
         return sendJson(res, 200, browser.state());
       case '/api/browser/click': {
         if (b.x !== undefined && b.y !== undefined) {
-          await browser.click(num(b.x, 'x'), num(b.y, 'y'), tab);
+          const at = { x: num(b.x, 'x'), y: num(b.y, 'y') };
+          // O cursor do agente anda até o ponto antes do clique (a pessoa vê para onde ele vai).
+          browser.agentAction('move', at, undefined, tab);
+          await pause(280);
+          browser.agentAction('click', at, undefined, tab);
+          await browser.click(at.x, at.y, tab);
           await settle();
           return sendJson(res, 200, { ok: true, x: Number(b.x), y: Number(b.y), url: browser.state().tabs.find((t) => t.id === tab)?.url });
         }
-        const hit = await browser.clickOn({ text: typeof b.text === 'string' ? b.text : undefined, selector: typeof b.selector === 'string' ? b.selector : undefined }, tab);
+        const hit = await browser.clickOn({ text: typeof b.text === 'string' ? b.text : undefined, selector: typeof b.selector === 'string' ? b.selector : undefined }, tab, async (at) => {
+          browser.agentAction('move', at, undefined, tab);
+          await pause(280);
+          browser.agentAction('click', at, typeof b.text === 'string' ? b.text : undefined, tab);
+        });
         await settle();
         return sendJson(res, 200, { ok: true, ...hit, url: browser.state().tabs.find((t) => t.id === tab)?.url });
       }
       case '/api/browser/type': {
-        if (typeof b.selector === 'string' && b.selector) await browser.clickOn({ selector: b.selector }, tab);
+        if (typeof b.selector === 'string' && b.selector)
+          await browser.clickOn({ selector: b.selector }, tab, async (at) => {
+            browser.agentAction('move', at, undefined, tab);
+            await pause(280);
+            browser.agentAction('click', at, undefined, tab);
+          });
+        browser.agentAction('type', undefined, String(b.text ?? ''), tab);
         await browser.insertText(String(b.text ?? ''), tab);
         if (b.submit === true) await browser.press('Enter', tab);
         await settle();
         return sendJson(res, 200, { ok: true });
       }
       case '/api/browser/key':
+        browser.agentAction('key', undefined, String(b.key ?? ''), tab);
         await browser.press(String(b.key ?? ''), tab);
         await settle();
         return sendJson(res, 200, { ok: true });
       case '/api/browser/scroll': {
         const v = browser.state().viewport;
+        browser.agentAction('scroll', { x: Math.round(v.width / 2), y: Math.round(v.height / 2) }, undefined, tab);
         await browser.mouse({ type: 'wheel', x: Math.round(v.width / 2), y: Math.round(v.height / 2), deltaX: Number(b.dx ?? 0), deltaY: Number(b.dy ?? 600) }, tab);
         await settle();
         return sendJson(res, 200, { ok: true });

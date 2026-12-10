@@ -29,6 +29,14 @@ interface Frame {
   height: number;
 }
 
+interface Pointer {
+  tab: string;
+  x: number;
+  y: number;
+  kind: 'move' | 'click' | 'type' | 'key' | 'scroll';
+  label?: string;
+}
+
 interface Run {
   folder: string;
   port?: number;
@@ -60,10 +68,23 @@ export class BrowserView {
   private readonly screen: HTMLElement;
   private readonly img: HTMLImageElement;
   private readonly note: HTMLElement;
-  private readonly projectSel: HTMLSelectElement;
-  private readonly runState: HTMLElement;
-  private readonly runBtn: HTMLButtonElement;
-  private readonly stopBtn: HTMLButtonElement;
+  /** Servidor de desenvolvimento da aba (etiqueta na barra): nome do projeto, reiniciar e parar. */
+  private readonly chip: HTMLElement;
+  private readonly chipName: HTMLElement;
+  /** Cartão no meio da tela: escolher o projeto (aba vazia) ou servidor parado/subindo. */
+  private readonly card: HTMLElement;
+  /** Cursor do agente (anda até onde ele clica), barra de carregamento e etiqueta "agente usando". */
+  private readonly cursor: HTMLElement;
+  private readonly cursorLabel: HTMLElement;
+  private readonly loadbar: HTMLElement;
+  private readonly agentBadge: HTMLElement;
+  private agentTimer: ReturnType<typeof setTimeout> | null = null;
+  private lastPointer: Pointer | null = null;
+  private runs: Run[] = [];
+  /** Porta -> pasta dos servidores que o DevLand subiu (lembra depois de parar, para oferecer Reiniciar). */
+  private readonly known = new Map<number, string>();
+  private starting: string | null = null;
+  private runsTimer: ReturnType<typeof setInterval> | null = null;
   private es: EventSource | null = null;
   private state: State | null = null;
   private frame: Frame | null = null;
@@ -99,23 +120,32 @@ export class BrowserView {
     const external = iconButton('↗', tr('Abrir no seu navegador'), () => this.openExternal(), 'ui-icon-btn--sm');
     this.phoneBtn = h('button', { class: 'ui-btn ui-preview__tool', type: 'button', text: tr('celular'), attrs: { 'aria-pressed': 'false', title: tr('Mostra o site numa tela de celular') }, on: { click: () => this.setPhone(!this.phone) } });
 
-    this.projectSel = h('select', { class: 'ui-rename__input ui-preview__project', attrs: { 'aria-label': tr('Projeto') } });
-    this.projectSel.addEventListener('change', () => void this.refreshRun());
-    this.runState = h('span', { class: 'ui-br__runstate' });
-    this.runBtn = h('button', { class: 'ui-btn ui-br__run', type: 'button', text: tr('Rodar'), on: { click: () => void this.runProject() } });
-    this.stopBtn = h('button', { class: 'ui-btn ui-br__run', type: 'button', text: tr('Parar'), hidden: true, on: { click: () => void this.stopProject() } });
+    this.chipName = h('span', { class: 'ui-br__chipname' });
+    this.chip = h(
+      'span',
+      { class: 'ui-br__chip', hidden: true },
+      h('i', { class: 'ui-br__dot', attrs: { 'aria-hidden': 'true' } }),
+      this.chipName,
+      iconButton('↻', tr('Reiniciar o servidor'), () => void this.restartServer(), 'ui-icon-btn--sm ui-br__chipbtn'),
+      iconButton('■', tr('Parar o servidor'), () => void this.stopServer(), 'ui-icon-btn--sm ui-br__chipbtn'),
+    );
+    this.card = h('div', { class: 'ui-br__card', hidden: true });
+    this.cursorLabel = h('span', { class: 'ui-br__cursorlabel' });
+    this.cursor = h('div', { class: 'ui-br__cursor', hidden: true, attrs: { 'aria-hidden': 'true' } }, this.cursorLabel);
+    this.cursor.insertAdjacentHTML('afterbegin', '<svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 2l15 10-6.5 1.4L16.6 21l-3.1 1.4-3.6-7.6L4 19z" fill="#39ff88" stroke="#0a0c12" stroke-width="1.4" stroke-linejoin="round"/></svg>');
+    this.loadbar = h('div', { class: 'ui-br__loadbar', hidden: true, attrs: { 'aria-hidden': 'true' } });
+    this.agentBadge = h('div', { class: 'ui-br__agent', hidden: true, role: 'status', text: tr('Agente usando o navegador') });
 
     this.img = h('img', { class: 'ui-br__img', attrs: { alt: '', draggable: 'false' } });
     this.note = h('p', { class: 'ui-preview__note' });
-    this.screen = h('div', { class: 'ui-br__screen', tabIndex: 0, attrs: { 'aria-label': tr('Tela do navegador') } }, this.img, this.note);
+    this.screen = h('div', { class: 'ui-br__screen', tabIndex: 0, attrs: { 'aria-label': tr('Tela do navegador') } }, this.img, this.note, this.card, this.loadbar, this.cursor, this.agentBadge);
     this.bindInput();
 
     this.el = h(
       'div',
       { class: 'ui-br' },
       h('div', { class: 'ui-br__tabbar' }, this.tabsEl, newTab),
-      h('div', { class: 'ui-preview__bar ui-br__nav' }, this.back, this.fwd, this.reloadBtn, this.address, external, this.phoneBtn),
-      h('div', { class: 'ui-preview__bar ui-br__runbar' }, this.projectSel, this.runState, this.runBtn, this.stopBtn),
+      h('div', { class: 'ui-preview__bar ui-br__nav' }, this.back, this.fwd, this.reloadBtn, this.address, this.chip, external, this.phoneBtn),
       this.screen,
     );
     this.observer = typeof ResizeObserver === 'function' ? new ResizeObserver(() => this.scheduleViewport()) : null;
@@ -124,14 +154,15 @@ export class BrowserView {
   /** Painel aberto: liga o stream (tela ao vivo) e o tamanho da tela. */
   start(): void {
     if (this.es) return;
-    this.fillProjects();
-    void this.refreshRun();
+    void this.refreshRuns();
+    this.runsTimer = setInterval(() => void this.refreshRuns(), 4_000);
     this.observer?.observe(this.screen);
     this.es = new EventSource('/api/browser/stream');
     this.es.addEventListener('state', (ev) => {
       this.state = JSON.parse((ev as MessageEvent<string>).data) as State;
       this.render();
     });
+    this.es.addEventListener('pointer', (ev) => this.onPointer(JSON.parse((ev as MessageEvent<string>).data) as Pointer));
     this.es.addEventListener('frame', (ev) => {
       const f = JSON.parse((ev as MessageEvent<string>).data) as Frame;
       if (this.state?.active && f.tab !== this.state.active) return;
@@ -145,6 +176,8 @@ export class BrowserView {
   stop(): void {
     this.es?.close();
     this.es = null;
+    if (this.runsTimer) clearInterval(this.runsTimer);
+    this.runsTimer = null;
     this.observer?.disconnect();
   }
 
@@ -162,8 +195,7 @@ export class BrowserView {
   }
 
   private async newTab(): Promise<void> {
-    const run = await this.currentRun();
-    await this.go(run?.port ? `http://localhost:${run.port}` : 'about:blank', true);
+    await this.go('about:blank', true);
     this.address.focus();
   }
 
@@ -193,52 +225,108 @@ export class BrowserView {
     return this.state?.tabs.find((t) => t.id === this.state?.active);
   }
 
-  // ---- projeto (servidor de desenvolvimento) ----
+  // ---- servidor de desenvolvimento do projeto ----
 
-  private fillProjects(): void {
-    const keep = this.projectSel.value;
-    const list = this.projects();
-    this.projectSel.replaceChildren(...list.map((p) => h('option', { attrs: { value: p.path }, text: p.name || p.path })));
-    if (list.some((p) => p.path === keep)) this.projectSel.value = keep;
-    setHidden(this.projectSel.parentElement ?? this.projectSel, !list.length);
-  }
-
-  private async currentRun(): Promise<Run | undefined> {
+  private async refreshRuns(): Promise<void> {
     try {
       const { runs } = await call<{ runs: Run[] }>('/api/preview/runs');
-      return runs.find((r) => r.folder === this.projectSel.value);
+      this.runs = runs;
+      for (const r of runs) if (r.port) this.known.set(r.port, r.folder);
+    } catch {
+      // sem a lista: a etiqueta some
+    }
+    this.renderServer();
+  }
+
+  private static portOf(url: string | undefined): number | undefined {
+    try {
+      const u = new URL(url ?? '');
+      if (!/^(localhost|127\.0\.0\.1|\[::1\]|.+\.localhost)$/i.test(u.hostname)) return undefined;
+      return Number(u.port) || undefined;
     } catch {
       return undefined;
     }
   }
 
-  private async refreshRun(): Promise<void> {
-    const run = await this.currentRun();
-    const on = !!run?.running;
-    setText(this.runState, on ? tr('Rodando{0}', [run?.port ? ` · :${run.port}` : '']) : tr('Parado'));
-    this.runState.classList.toggle('is-on', on);
-    setText(this.runBtn, on ? tr('Reiniciar') : tr('Rodar'));
-    setHidden(this.stopBtn, !on);
+  /** Projeto da aba ativa (pela porta) e se o servidor dele está rodando. */
+  private server(): { folder: string; name: string; running: boolean } | undefined {
+    const port = BrowserView.portOf(this.activeTab()?.url);
+    const folder = port ? this.known.get(port) : undefined;
+    if (!folder) return undefined;
+    const run = this.runs.find((r) => r.folder === folder);
+    const name = this.projects().find((p) => p.path === folder)?.name || folder.split('/').filter(Boolean).pop() || folder;
+    return { folder, name, running: !!run?.running && run.port === port };
   }
 
-  private async runProject(): Promise<void> {
-    const folder = this.projectSel.value;
-    if (!folder) return;
-    this.runBtn.disabled = true;
-    setText(this.runState, tr('Subindo o servidor (npm run dev)…'));
+  private async openProject(folder: string): Promise<void> {
+    this.starting = folder;
+    this.renderServer();
     try {
       await call('/api/browser/open', { folder });
     } catch (err) {
       this.say((err as Error).message);
     } finally {
-      this.runBtn.disabled = false;
-      void this.refreshRun();
+      this.starting = null;
+      void this.refreshRuns();
     }
   }
 
-  private async stopProject(): Promise<void> {
-    await call('/api/preview/stop', { folder: this.projectSel.value }).catch(() => undefined);
-    void this.refreshRun();
+  private async restartServer(): Promise<void> {
+    const s = this.server();
+    if (!s) return;
+    if (s.running) await call('/api/preview/stop', { folder: s.folder }).catch(() => undefined);
+    await this.openProject(s.folder);
+  }
+
+  private async stopServer(): Promise<void> {
+    const s = this.server();
+    if (!s) return;
+    await call('/api/preview/stop', { folder: s.folder }).catch(() => undefined);
+    void this.refreshRuns();
+  }
+
+  /** Etiqueta na barra e cartão no meio da tela (como o navegador do app do Claude). */
+  private renderServer(): void {
+    const tab = this.activeTab();
+    const srv = this.server();
+    setHidden(this.chip, !srv);
+    if (srv) {
+      setText(this.chipName, srv.name);
+      this.chip.classList.toggle('is-on', srv.running);
+      this.chip.title = srv.running ? tr('{0}: servidor rodando', [srv.name]) : tr('{0}: servidor parado', [srv.name]);
+    }
+    const startingName = this.starting ? (this.projects().find((p) => p.path === this.starting)?.name ?? this.starting.split('/').pop() ?? '') : '';
+    if (this.starting) {
+      this.showCard(h('div', { class: 'ui-br__srv' }, h('span', { class: 'ui-br__srvname', text: startingName }), h('span', { class: 'ui-br__srvstate', text: tr('Subindo…') })), tr('Subindo o servidor de desenvolvimento. Na primeira vez pode levar alguns minutos.'));
+      return;
+    }
+    if (srv && !srv.running) {
+      this.showCard(
+        h('div', { class: 'ui-br__srv' },
+          h('span', { class: 'ui-br__srvname', text: srv.name }),
+          h('span', { class: 'ui-br__srvstate', text: tr('Parado') }),
+          h('button', { class: 'ui-btn ui-btn--sm', type: 'button', text: tr('Reiniciar'), on: { click: () => void this.openProject(srv.folder) } })),
+        tr('O servidor de desenvolvimento parou. Reinicie-o ou feche a aba.'),
+      );
+      return;
+    }
+    const blank = !tab || !tab.url || tab.url === 'about:blank';
+    this.screen.classList.toggle('is-blank', blank);
+    if (blank) {
+      // Pasta pessoal (/Users/<nome>, /home/<nome>) não é projeto.
+      const list = this.projects().filter((p) => p.path.split('/').filter(Boolean).length > 2);
+      this.showCard(
+        h('div', { class: 'ui-br__projects' }, ...list.map((p) => h('button', { class: 'ui-br__project', type: 'button', text: p.name, attrs: { title: p.path }, on: { click: () => void this.openProject(p.path) } }))),
+        list.length ? tr('Abra um projeto (o DevLand sobe o servidor) ou digite um endereço acima.') : tr('Digite um endereço acima ou peça a um agente para abrir o site.'),
+      );
+      return;
+    }
+    setHidden(this.card, true);
+  }
+
+  private showCard(top: HTMLElement, text: string): void {
+    this.card.replaceChildren(top, h('p', { class: 'ui-br__cardtext', text }));
+    setHidden(this.card, false);
   }
 
   // ---- tela ----
@@ -253,6 +341,46 @@ export class BrowserView {
       if (v && v.width === size.width && v.height === size.height && v.mobile === this.phone) return;
       void call('/api/browser/viewport', { ...size, mobile: this.phone }).catch(() => undefined);
     }, delay);
+  }
+
+  /** Ponto da página -> ponto dentro da tela do painel (o inverso de toPage). */
+  private toScreen(x: number, y: number): { left: number; top: number } | null {
+    const f = this.frame;
+    if (!f) return null;
+    const r = this.img.getBoundingClientRect();
+    const box = this.screen.getBoundingClientRect();
+    const scale = Math.min(r.width / f.width, r.height / f.height);
+    const ox = r.left - box.left + (r.width - f.width * scale) / 2;
+    const oy = r.top - box.top + (r.height - f.height * scale) / 2;
+    return { left: ox + x * scale, top: oy + y * scale };
+  }
+
+  /** O agente fez algo na página: o cursor dele anda até lá (e mostra a onda do clique ou o que está digitando). */
+  private onPointer(p: Pointer): void {
+    if (p.tab !== this.state?.active) return;
+    this.lastPointer = p;
+    const at = this.toScreen(p.x, p.y);
+    if (at) {
+      setHidden(this.cursor, false);
+      this.cursor.style.transform = `translate(${Math.round(at.left)}px, ${Math.round(at.top)}px)`;
+      if (p.kind === 'click') {
+        const ring = h('span', { class: 'ui-br__ripple', attrs: { 'aria-hidden': 'true' } });
+        ring.style.left = `${Math.round(at.left)}px`;
+        ring.style.top = `${Math.round(at.top)}px`;
+        this.screen.append(ring);
+        setTimeout(() => ring.remove(), 700);
+      }
+    }
+    const label = p.kind === 'type' ? tr('digitando: {0}', [p.label ?? '']) : p.kind === 'key' ? tr('tecla {0}', [p.label ?? '']) : p.kind === 'click' && p.label ? p.label : p.kind === 'scroll' ? tr('rolando') : '';
+    setText(this.cursorLabel, label);
+    setHidden(this.cursorLabel, !label);
+    setHidden(this.agentBadge, false);
+    if (this.agentTimer) clearTimeout(this.agentTimer);
+    // Some depois de um tempo sem ação do agente (a pessoa volta a ter a tela só para ela).
+    this.agentTimer = setTimeout(() => {
+      setHidden(this.agentBadge, true);
+      setHidden(this.cursor, true);
+    }, 6_000);
   }
 
   /** Ponto da tela do painel -> ponto da página (a imagem fica centralizada e encolhida para caber). */
@@ -343,9 +471,10 @@ export class BrowserView {
     if (!st.tabs.length) {
       this.screen.classList.remove('has-frame');
       this.frame = null;
-      setText(this.note, tr('Peça a um agente para abrir o site, escolha o projeto e clique em Rodar, ou digite um endereço acima.'));
+      setText(this.note, '');
     }
     this.renderNav();
+    this.renderServer();
   }
 
   private renderNav(): void {
@@ -353,6 +482,7 @@ export class BrowserView {
     this.back.disabled = !tab?.canBack;
     this.fwd.disabled = !tab?.canForward;
     this.reloadBtn.classList.toggle('is-loading', !!tab?.loading);
+    setHidden(this.loadbar, !tab?.loading);
     if (!this.editing) this.address.value = tab && tab.url !== 'about:blank' ? tab.url : '';
   }
 

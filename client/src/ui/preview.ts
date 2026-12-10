@@ -141,11 +141,62 @@ export class PreviewPanel implements UiComponent {
         for (const el of this.legacy) el.remove();
         this.el.append(this.browser.el);
         this.el.classList.add('ui-preview--browser');
+        this.addResizeHandle();
       }
     } catch {
       // sem a rota (servidor antigo): segue a prévia de antes
     }
     this.el.dispatchEvent(new Event('toggle'));
+  }
+
+  /**
+   * Alça na borda esquerda: arrastar muda a largura do painel (que fica preso à direita). A largura fica guardada.
+   * A tela do navegador acompanha sozinha (ResizeObserver em browser-view.ts ajusta o tamanho da página).
+   */
+  private addResizeHandle(): void {
+    const KEY = 'devland.browser.width';
+    const apply = (w: number) => {
+      const max = window.innerWidth - 16;
+      const width = Math.max(420, Math.min(max, Math.round(w)));
+      this.el.style.width = `${width}px`;
+      return width;
+    };
+    try {
+      const saved = Number(localStorage.getItem(KEY));
+      if (saved) apply(saved);
+    } catch {
+      // sem armazenamento: largura padrão
+    }
+    const handle = h('div', { class: 'ui-br__resize', attrs: { role: 'separator', 'aria-orientation': 'vertical', 'aria-label': tr('Arraste para mudar a largura'), title: tr('Arraste para mudar a largura') } });
+    handle.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      handle.setPointerCapture(e.pointerId);
+      const right = this.el.getBoundingClientRect().right;
+      document.documentElement.classList.add('is-resizing-browser');
+      const move = (ev: PointerEvent) => apply(right - ev.clientX);
+      const up = () => {
+        handle.removeEventListener('pointermove', move);
+        document.documentElement.classList.remove('is-resizing-browser');
+        try {
+          localStorage.setItem(KEY, String(this.el.getBoundingClientRect().width));
+        } catch {
+          // tudo bem: só não fica lembrada
+        }
+      };
+      handle.addEventListener('pointermove', move);
+      handle.addEventListener('pointerup', up, { once: true });
+      handle.addEventListener('pointercancel', up, { once: true });
+    });
+    // Duplo clique volta à largura padrão.
+    handle.addEventListener('dblclick', () => {
+      this.el.style.width = '';
+      try {
+        localStorage.removeItem(KEY);
+      } catch {
+        // nada a apagar
+      }
+    });
+    this.el.append(handle);
   }
 
   /** Um agente abriu uma página no navegador do DevLand: mostra o painel. */

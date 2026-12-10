@@ -30,6 +30,15 @@ export interface BrowserFrame {
   height: number;
 }
 
+/** Ação de um agente na página (o painel desenha o cursor do agente e a onda do clique). */
+export interface AgentPointer {
+  tab: string;
+  x: number;
+  y: number;
+  kind: 'move' | 'click' | 'type' | 'key' | 'scroll';
+  label?: string;
+}
+
 export interface ConsoleLine {
   at: number;
   level: string;
@@ -89,6 +98,8 @@ export class BrowserService {
   private viewport = { width: 1280, height: 800, mobile: false };
   private readonly stateCbs = new Set<(s: BrowserState) => void>();
   private readonly frameCbs = new Set<(f: BrowserFrame) => void>();
+  private readonly pointerCbs = new Set<(p: AgentPointer) => void>();
+  private lastPointer = { x: 0, y: 0 };
   private stateTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(private readonly opts: BrowserServiceOptions) {}
@@ -122,6 +133,19 @@ export class BrowserService {
       this.frameCbs.delete(cb);
       void this.syncCast();
     };
+  }
+
+  onPointer(cb: (p: AgentPointer) => void): () => void {
+    this.pointerCbs.add(cb);
+    return () => void this.pointerCbs.delete(cb);
+  }
+
+  /** Avisa o painel do que o agente fez (x/y ausentes = onde foi a última ação). */
+  agentAction(kind: AgentPointer['kind'], at?: { x: number; y: number }, label?: string, id = this.active): void {
+    if (!id) return;
+    if (at) this.lastPointer = { x: at.x, y: at.y };
+    const p: AgentPointer = { tab: id, ...this.lastPointer, kind, ...(label ? { label: label.slice(0, 60) } : {}) };
+    for (const cb of this.pointerCbs) cb(p);
   }
 
   stop(): void {
@@ -264,7 +288,7 @@ export class BrowserService {
   }
 
   /** Clica no elemento com esse texto (ou seletor CSS). Devolve onde clicou. */
-  async clickOn(p: { text?: string; selector?: string }, id = this.active): Promise<{ x: number; y: number; tag: string; text: string }> {
+  async clickOn(p: { text?: string; selector?: string }, id = this.active, before?: (at: { x: number; y: number }) => Promise<void>): Promise<{ x: number; y: number; tag: string; text: string }> {
     const tab = this.tab(id);
     const r = await this.cdp!.send<{ result: { value?: { x: number; y: number; tag: string; text: string } | null } }>('Runtime.evaluate', {
       expression: `(${FIND_JS})(${JSON.stringify(p.text ?? null)}, ${JSON.stringify(p.selector ?? null)})`,
@@ -272,6 +296,7 @@ export class BrowserService {
     }, tab.session);
     const hit = r.result.value;
     if (!hit) throw new BrowserError(404, p.selector ? `nenhum elemento visível com o seletor ${p.selector}` : `nenhum elemento visível com o texto "${p.text}"`);
+    await before?.({ x: hit.x, y: hit.y });
     await this.click(hit.x, hit.y, tab.id);
     return hit;
   }
