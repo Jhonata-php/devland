@@ -58,6 +58,8 @@ import { discoverGrokDirs } from './sources/grok/accounts';
 import { GrokSource } from './sources/grok/source';
 import { OpenCodeSource } from './sources/opencode/source';
 import { ExternalSource } from './sources/external/source';
+import { createLinkReceiver, LinkToken } from './link/receiver';
+import { LinkUplink } from './link/uplink';
 import { createBuildReader, readBuildInfo } from './build';
 import { ensureDevLandPlugins } from './accounts/plugins';
 import { PushService } from './push/service';
@@ -298,6 +300,10 @@ const remoteSessions = config.remote
   : undefined;
 /** Atrás do Traefik o TLS termina no proxy: o cookie leva Secure quando ele diz que a conexão era HTTPS. */
 const viaHttps = (req: http.IncomingMessage) => req.headers['x-forwarded-proto'] === 'https';
+// Ligação com computadores (só no Cloud): o DevLand de um computador manda os agentes de lá (POST /api/link/events,
+// com a chave que o admin vê em Contas). Precisa dos agentes externos ligados.
+const linkToken = cloudStore && external ? new LinkToken(config.dataDir, process.env.DEVLAND_LINK_TOKEN) : undefined;
+const linkReceiver = linkToken && external ? createLinkReceiver({ token: () => linkToken.get(), live: external }) : undefined;
 const cloud = cloudStore && remoteSessions ? createCloud({
       store: cloudStore,
       sessions: remoteSessions,
@@ -307,6 +313,7 @@ const cloud = cloudStore && remoteSessions ? createCloud({
       setupCode: process.env.DEVLAND_SETUP_CODE?.trim() || undefined,
       connect: () => late.connect,
       claudeDirs: () => config.claudeDirs,
+      link: linkToken,
     }) : undefined;
 /** O que a requisição remota pode fazer: a lista do usuário (Cloud) ou DEVLAND_REMOTE_ALLOW. */
 const remoteAllows = (req: http.IncomingMessage, f: RemoteFeature): boolean => (cloud ? cloud.allows(req, f) : !!config.remote?.allow.has(f));
@@ -424,6 +431,17 @@ const deliveryFiles = deliveries
 const timelineDir = join(config.dataDir, TIMELINE_DIR);
 const timeline = config.timeline ? new TimelineRecorder({ dir: timelineDir }) : undefined;
 if (timeline) hub.onSnapshot((snap) => timeline.ingest(snap));
+// Ligação com a nuvem (DEVLAND_LINK_URL + DEVLAND_LINK_TOKEN; npm run link:setup): os agentes daqui aparecem lá.
+const linkUrl = process.env.DEVLAND_LINK_URL?.trim();
+const linkKey = process.env.DEVLAND_LINK_TOKEN?.trim();
+if (!cloud && linkUrl && linkKey) {
+  try {
+    new LinkUplink({ url: linkUrl, token: linkKey, machine: process.env.DEVLAND_LINK_NAME, snapshot: () => hub.current() }).start();
+    log.info(tr('   Ligação com a nuvem: os agentes daqui aparecem em {0}.', [new URL(linkUrl).origin]));
+  } catch (err) {
+    log.warn(tr('   Ligação com a nuvem: DEVLAND_LINK_URL inválido ({0}).', [errMsg(err)]));
+  }
+}
 // Uso do plano: UM aviso (escritório e celular) ao chegar perto do limite da sessão de 5 h ou da semana, e UM quando renova.
 // O estado fica em <dataDir>/usage-alerts.json: reiniciar o servidor não avisa tudo de novo (ver accounts/usage-alert.ts).
 const usageAlerts = new UsageAlerts(join(config.dataDir, 'usage-alerts.json'));
@@ -898,6 +916,8 @@ if (config.remote) {
       const url = parseUrl(req);
       try {
         if (guard(req, res)) return;
+        // A ligação com um computador se autentica pela chave dela, não pelo login da página.
+        if (linkReceiver?.(req, res, url)) return;
         if (gate(req, res, url)) return;
         if (preview.handle(req, res, url)) return;
         if (cloud?.api(req, res, url)) return;

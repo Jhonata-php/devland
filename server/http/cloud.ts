@@ -3,6 +3,7 @@
 // Sem login: /setup (criar o admin, com o código de instalação que sai no log) e /convite/<token> (aceitar convite).
 // Com login: /admin (só admin) e /api/cloud/*. Quem pode o quê no escritório: `allows(req, feature)`, pela lista do
 // usuário (cloud/users.ts).
+import type { LinkToken } from '../link/receiver';
 import type { Mailer } from '../mail/smtp';
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -44,6 +45,8 @@ export interface CloudDeps {
   connect?: () => ConnectService | undefined;
   /** Código de instalação: DEVLAND_SETUP_CODE (a loja do Velix sorteia e mostra em "Credenciais") ou aleatório. */
   setupCode?: string;
+  /** Chave da ligação com computadores (Contas → "Seu computador"); ausente = recurso desligado. */
+  link?: LinkToken;
 }
 
 export interface Cloud {
@@ -239,6 +242,8 @@ function featureLabels(): Record<RemoteFeature, string> {
 
 /** Estilo das páginas dentro das janelas do app (Contas e Usuários abrem em <dialog> com a página em iframe). */
 const EMBED_STYLE = `<style>
+  pre.cmd { background: rgba(0,0,0,.35); padding: 8px 12px; border-radius: 8px; user-select: all; }
+  .job .key { display: inline-block; word-break: break-all; padding: 6px 10px; background: rgba(0,0,0,.35); border-radius: 8px; user-select: all; }
   body { display: block; padding: 0; min-height: 0; background: #04100a; font-size: 14px; }
   main::before { display: none; }
   main { border: 0; box-shadow: none; background: none; border-radius: 0; padding: 14px 18px 18px; max-width: none; }
@@ -373,7 +378,7 @@ function adminPage(): string {
   return shell(tr('DevLand · usuários'), body, script);
 }
 
-function accountsPage(isAdmin: boolean): string {
+function accountsPage(isAdmin: boolean, link = false): string {
   const t = {
     connect: tr('Conectar'),
     none: tr('Nenhuma conta conectada.'),
@@ -401,6 +406,9 @@ function accountsPage(isAdmin: boolean): string {
     search: tr('Buscar projeto...'),
     nothing: tr('Nenhum projeto encontrado.'),
     ready: tr('Pronto'),
+    showKey: tr('Mostrar a chave'),
+    rotateKey: tr('Trocar a chave'),
+    rotateAsk: tr('Trocar a chave? O computador ligado com a chave atual para de aparecer até você rodar o npm run link:setup de novo.'),
   };
   const tiles: Record<string, string> = { claude: 'C', codex: 'X', github: 'G' };
   const section = (id: string, title: string, intro: string) =>
@@ -411,6 +419,7 @@ function accountsPage(isAdmin: boolean): string {
   ${section('claude', 'Claude Code', tr('Assinatura do Claude (Pro/Max) ou conta da Anthropic.'))}
   ${section('codex', 'Codex', tr('Conta do ChatGPT para o Codex.'))}
   ${section('github', 'GitHub', tr('Para clonar projetos e para os agentes fazerem git push.'))}
+  ${isAdmin && link ? `<section class="card" id="link-card"><div class="head"><span class="tile t-github" aria-hidden="true">PC</span><div class="ttl"><h2>${esc(tr('Seu computador'))}</h2><p>${esc(tr('Veja aqui os agentes que rodam no DevLand do seu computador, ao lado dos da nuvem.'))}</p></div></div><p>${esc(tr('No computador, na pasta do DevLand, rode o comando abaixo e cole a chave quando ele pedir:'))}</p><pre class="cmd">npm run link:setup</pre><div id="link-key" class="job"></div><button class="small" id="link-show">${esc(t.showKey)}</button> <button class="small ghost" id="link-rotate">${esc(t.rotateKey)}</button></section>` : ''}
   <section class="card" id="repos-box" hidden><div class="head"><h2>${esc(tr('Projetos do GitHub'))}</h2><span class="pill" id="repos-count"></span></div><p>${esc(tr('Clone um projeto para /workspace; ele aparece em Novo agente para escolher.'))}</p><input id="repos-q" type="search" autocomplete="off"><div id="repos" class="repos"></div></section>
   <div id="err" role="alert"></div>
 </main>`;
@@ -497,6 +506,17 @@ function accountsPage(isAdmin: boolean): string {
       } catch (e) { err.textContent = e.message; }
       btn.disabled = false;
     };
+  }
+  const showKey = (token) => {
+    const box = $('link-key'); box.replaceChildren();
+    const code = el('code', { textContent: token, className: 'key' });
+    const copy = el('button', { className: 'small ghost', textContent: T.copy });
+    copy.onclick = () => navigator.clipboard.writeText(token).then(() => { copy.textContent = T.copied; });
+    box.append(code, ' ', copy);
+  };
+  if ($('link-show')) {
+    $('link-show').onclick = () => call('GET', '/api/cloud/link').then((j) => showKey(j.token)).catch((e) => { err.textContent = e.message; });
+    $('link-rotate').onclick = () => { if (confirm(T.rotateAsk)) call('POST', '/api/cloud/link/rotate', {}).then((j) => showKey(j.token)).catch((e) => { err.textContent = e.message; }); };
   }
   loadAccounts().then(loadRepos).catch((e) => { err.textContent = e.message; });`;
   return shell(tr('DevLand · contas'), body, script);
@@ -756,7 +776,23 @@ export function createCloud(deps: CloudDeps): Cloud {
         if (url.searchParams.has('embed')) sendHtml(res, shell(tr('Contas'), `${EMBED_STYLE}<main><p>${esc(tr('Conectar contas pela web está desligado neste servidor: as contas do Claude Code e do Codex são as do próprio computador.'))}</p></main>`, ''), true);
         else redirect(res, '/');
       } else if (!url.searchParams.has('embed')) redirect(res, '/?painel=contas');
-      else sendHtml(res, accountsPage(me.role === 'admin'), true);
+      else sendHtml(res, accountsPage(me.role === 'admin', !!deps.link), true);
+      return true;
+    }
+    if (path === '/api/cloud/link' || path === '/api/cloud/link/rotate') {
+      req.resume();
+      if (me.role !== 'admin') sendJson(res, 403, { error: tr('só o admin') });
+      else if (!deps.link) sendJson(res, 404, { error: tr('ligação com computadores desligada neste servidor') });
+      else if (path === '/api/cloud/link/rotate') {
+        if (method !== 'POST') sendJson(res, 405, { error: tr('método não permitido') });
+        else {
+          try {
+            sendJson(res, 200, { token: deps.link.rotate() });
+          } catch (err) {
+            fail(res, err);
+          }
+        }
+      } else sendJson(res, 200, { token: deps.link.get() });
       return true;
     }
     if (path === '/api/cloud/me') {
