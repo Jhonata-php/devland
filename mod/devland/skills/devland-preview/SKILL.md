@@ -24,6 +24,11 @@ curl -s -X POST "http://127.0.0.1:${DEVLAND_PORT:-4747}/api/preview/open" \
 
 Resposta `{"ok":true,...}`: o DevLand já está cuidando e a prévia abre sozinha. Avise a pessoa em uma frase.
 
+## Navegador do DevLand
+
+Com o navegador do DevLand ligado, a prévia abre numa aba dele (endereço de verdade, com abas e voltar/avançar) e você
+pode testar o site você mesmo: print, clicar e digitar. Veja a skill `devland-browser`.
+
 ## Observações
 
 - Porta de 1024 a 65535 e diferente da do DevLand (4747/4748).

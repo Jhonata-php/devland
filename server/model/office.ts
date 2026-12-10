@@ -757,8 +757,8 @@ export class Office {
    * você" (o mesmo pedido, outro caminho).
    */
   /** Aviso do escritório sem agente (ex.: uso do plano perto do limite): toast na página, com o nível dado. */
-  noticeSystem(key: string, level: NoticeLevel, text: string, extra: { previewPort?: number } = {}): void {
-    this.notice('room', key, level, text, undefined, { dedupeMs: extra.previewPort ? 0 : undefined }, extra);
+  noticeSystem(key: string, level: NoticeLevel, text: string, extra: { previewPort?: number; browser?: boolean } = {}): void {
+    this.notice('room', key, level, text, undefined, { dedupeMs: extra.previewPort || extra.browser ? 0 : undefined }, extra);
     this.markDirty();
   }
 
@@ -1085,7 +1085,7 @@ export class Office {
     text: string,
     roomId?: string,
     opts: { dedupeKey?: string; dedupeMs?: number } = {},
-    extra: { previewPort?: number } = {},
+    extra: { previewPort?: number; browser?: boolean } = {},
   ): void {
     if (this.booting) return;
     const now = this.now();
@@ -1103,6 +1103,7 @@ export class Office {
     if (kind !== 'room') n.agentId = key;
     if (roomId) n.roomId = roomId;
     if (extra.previewPort) n.previewPort = extra.previewPort;
+    if (extra.browser) n.browser = true;
     this.pendingNotices.push(n);
   }
 }

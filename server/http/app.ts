@@ -66,6 +66,8 @@ export interface ApiDeps {
    * Ausente = desligado (sem DEVLAND_PTY=1, Docker, sem node-pty ou sem bind local).
    */
   pty?: (req: IncomingMessage, res: ServerResponse, path: string) => void;
+  /** Navegador do DevLand (http/browser.ts); ausente = desligado (Cloud, Docker ou porta exposta). */
+  browser?: (req: IncomingMessage, res: ServerResponse, path: string) => void;
   /**
    * Fonte do Codex ao vivo: recebe os eventos dos hooks do Codex (POST /api/codex/events, server/codex/http.ts). Sem
    * ela a rota responde {ok: false}. Só com Host local e, fora do Docker, conexão pelo loopback (os eventos só observam:
@@ -500,6 +502,13 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       } else {
         deps.permissions(req, res, path);
       }
+      return true;
+    }
+    if (path === '/api/browser' || path.startsWith('/api/browser/')) {
+      // Abre sites e roda scripts neles: nunca pela porta remota (a rota confere de novo: só pelo próprio computador).
+      if (isRemote(req)) sendJson(res, 403, { error: tr('o navegador do DevLand só pode ser usado no próprio computador') });
+      else if (!deps.browser) sendJson(res, 403, { error: tr('navegador do DevLand desligado') });
+      else deps.browser(req, res, path);
       return true;
     }
     if (path === '/api/pty' || path.startsWith('/api/pty/') || AGENT_ACTION_ROUTE.test(path)) {

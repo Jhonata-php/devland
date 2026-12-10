@@ -437,6 +437,8 @@ export interface Notice {
   at: number;
   /** Um agente pediu para mostrar o site: a página abre a prévia ao vivo nesta porta (POST /api/preview/open). */
   previewPort?: number;
+  /** Um agente abriu uma página no navegador do DevLand: a página abre o painel do navegador. */
+  browser?: boolean;
 }
 
 /**

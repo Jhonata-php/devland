@@ -9,6 +9,8 @@ import { tr } from '../../../shared/i18n';
 
 const RESIZE_DEBOUNCE_MS = 120;
 
+const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+
 export class PtyPane {
   readonly el: HTMLElement;
   private term: Terminal;
@@ -31,7 +33,12 @@ export class PtyPane {
       fontSize: 13,
       scrollback: 5000,
       theme: { background: '#0a0c12', foreground: '#d5dceb', cursor: '#ffb547', selectionBackground: '#3a4a6b' },
+      // O Claude Code liga o modo mouse: sem isto, arrastar vai para ele e não dá para selecionar texto. Com isto,
+      // ⌥ (Option) + arrastar seleciona no Mac; nos outros, Shift + arrastar (padrão do xterm).
+      macOptionClickForcesSelection: true,
     });
+    this.term.attachCustomKeyEventHandler((e) => this.clipboardKey(e));
+    this.el.title = MAC ? tr('Selecionar: ⌥ + arrastar · Copiar: ⌘C · Colar: ⌘V') : tr('Selecionar: Shift + arrastar · Copiar: Ctrl+Shift+C · Colar: Ctrl+Shift+V');
     this.fit = new FitAddon();
     this.term.loadAddon(this.fit);
     this.term.open(this.el);
@@ -39,6 +46,27 @@ export class PtyPane {
     this.term.onResize(({ cols, rows }) => this.scheduleResize(cols, rows));
     this.ro = new ResizeObserver(() => this.refit());
     this.ro.observe(this.el);
+  }
+
+  /** ⌘C/⌘V (Mac) ou Ctrl+Shift+C/V: copia a seleção e cola o texto da área de transferência no terminal. */
+  private clipboardKey(e: KeyboardEvent): boolean {
+    if (e.type !== 'keydown') return true;
+    const mod = MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && e.shiftKey;
+    if (!mod) return true;
+    const key = e.key.toLowerCase();
+    if (key === 'c' && this.term.hasSelection()) {
+      e.preventDefault();
+      void navigator.clipboard?.writeText(this.term.getSelection()).catch(() => document.execCommand('copy'));
+      return false;
+    }
+    if (key === 'v' && navigator.clipboard?.readText) {
+      e.preventDefault();
+      void navigator.clipboard.readText().then((text) => {
+        if (text) this.term.paste(text);
+      }, () => undefined);
+      return false;
+    }
+    return true;
   }
 
   get ptyId(): string | null {

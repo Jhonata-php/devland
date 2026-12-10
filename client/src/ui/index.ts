@@ -239,6 +239,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   // Agente pediu a prévia (skill do plugin do DevLand): abre aqui, já na porta.
   store.on('notice', (n) => {
     if (n.previewPort && (access().preview || store.mock)) previewPanel.openPort(n.previewPort);
+    if (n.browser && access().preview) previewPanel.openBrowser();
   });
   topbar.panelGroup.prepend(previewPanel.button);
   // Links com ?agent= / ?delivery= (abrem o agente ou a entrega ao carregar).

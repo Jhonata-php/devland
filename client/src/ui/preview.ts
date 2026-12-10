@@ -7,6 +7,7 @@ import { access } from '../net/access';
 import type { UiComponent, UiContext } from './context';
 import { h, iconButton, setHidden, setText } from './dom';
 import { ICONS } from './icons';
+import { BrowserView } from './browser-view';
 
 const PORT_KEY = 'devland.preview.port';
 const RELOAD_DEBOUNCE_MS = 1_200;
@@ -47,6 +48,10 @@ export class PreviewPanel implements UiComponent {
   private lastEdit = '';
   private reloadTimer: ReturnType<typeof setTimeout> | null = null;
   private renewTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Navegador do DevLand (Chrome sem janela no computador): quando existe, substitui o iframe da prévia. */
+  private browser: BrowserView | null = null;
+  private browserChecked = false;
+  private readonly legacy: HTMLElement[];
 
   constructor(private readonly ctx: UiContext) {
     this.button = iconButton(ICONS.browser, tr('Prévia ao vivo do site'), () => this.toggle());
@@ -71,14 +76,17 @@ export class PreviewPanel implements UiComponent {
     this.note = h('p', { class: 'ui-preview__note', text: tr('Rode o servidor do projeto (npm run dev) e escolha a porta: a prévia aparece aqui e atualiza sozinha.') });
     this.stage = h('div', { class: 'ui-preview__stage' }, this.note, this.frame);
     const close = iconButton(ICONS.close, tr('Fechar'), () => this.hide(), 'ui-icon-btn--sm');
-    this.el = h(
-      'div',
-      { class: 'ui-popover ui-preview', role: 'dialog', tabIndex: -1, attrs: { 'aria-label': tr('Prévia ao vivo'), id: 'ui-preview', popover: 'manual' } },
-      h('div', { class: 'ui-popover__head' }, h('h2', { text: tr('Prévia ao vivo') }), close),
+    this.legacy = [
       h('div', { class: 'ui-preview__bar' }, reload, this.input, this.liveBtn, this.phoneBtn),
       h('div', { class: 'ui-preview__bar ui-preview__runbar' }, this.projectSel, this.runBtn, this.stopBtn),
       this.ports,
       this.stage,
+    ];
+    this.el = h(
+      'div',
+      { class: 'ui-popover ui-preview', role: 'dialog', tabIndex: -1, attrs: { 'aria-label': tr('Prévia ao vivo'), id: 'ui-preview', popover: 'manual' } },
+      h('div', { class: 'ui-popover__head' }, h('h2', { text: tr('Prévia ao vivo') }), close),
+      ...this.legacy,
     );
     // Fica aberta enquanto você conversa (popover manual: clicar na conversa não a fecha); Esc dentro dela fecha.
     this.el.addEventListener('keydown', (e) => {
@@ -90,6 +98,15 @@ export class PreviewPanel implements UiComponent {
       this.button.classList.toggle('is-on', open);
       document.documentElement.classList.toggle('preview-docked', open); // no modo Painel, a prévia fica ao lado da conversa
       requestAnimationFrame(() => window.dispatchEvent(new Event('resize'))); // a página Mapa reenquadra o prédio
+      if (open && !this.browserChecked) {
+        void this.detectBrowser();
+        return;
+      }
+      if (this.browser) {
+        if (open) this.browser.start();
+        else this.browser.stop();
+        return;
+      }
       if (open) {
         void this.refreshPorts();
         this.fillProjects();
@@ -113,8 +130,39 @@ export class PreviewPanel implements UiComponent {
     }
   }
 
+  /** Há navegador do DevLand? Então ele toma o lugar do iframe (abas, endereço, tela ao vivo, o agente clica junto). */
+  private async detectBrowser(): Promise<void> {
+    this.browserChecked = true;
+    try {
+      const r = await fetch('/api/browser', { cache: 'no-store' });
+      if (r.ok) {
+        const projects = () => (this.ctx.store.snapshot?.rooms ?? []).filter((x) => /^\//.test(x.path ?? '') && x.path.replace(/\/+$/, '') !== '/workspace').map((x) => ({ path: x.path, name: x.name || x.path }));
+        this.browser = new BrowserView(projects);
+        for (const el of this.legacy) el.remove();
+        this.el.append(this.browser.el);
+        this.el.classList.add('ui-preview--browser');
+      }
+    } catch {
+      // sem a rota (servidor antigo): segue a prévia de antes
+    }
+    this.el.dispatchEvent(new Event('toggle'));
+  }
+
+  /** Um agente abriu uma página no navegador do DevLand: mostra o painel. */
+  openBrowser(): void {
+    if (!this.isOpen) {
+      if (typeof this.el.showPopover === 'function') this.el.showPopover();
+      else this.el.classList.add('is-open');
+    }
+  }
+
   /** Um agente pediu para mostrar o site: abre a prévia já na porta. */
   openPort(port: number): void {
+    if (this.browser) {
+      this.openBrowser();
+      void this.browser.go(`http://localhost:${port}`);
+      return;
+    }
     this.input.value = String(port);
     this.port = port; // a abertura automática (runProject) não atropela a porta pedida
     if (!this.isOpen) {

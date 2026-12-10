@@ -55,6 +55,8 @@ import { ensureDevLandPlugins } from './accounts/plugins';
 import { PushService } from './push/service';
 import { pickAccountByLoad } from './pty/pick-account';
 import { AutoSwitcher } from './pty/auto-switch';
+import { BrowserService } from './browser/service';
+import { createBrowserRoutes } from './http/browser';
 import { dedupeLive, loadLiveAgents, saveLiveAgents, transcriptCwd, withResuming, type LiveAgent } from './pty/live-agents';
 import { ensureUsageTap } from './accounts/usage-tap';
 import { UpdateChecker } from './updates/checker';
@@ -647,6 +649,14 @@ const devRunner = new DevRunner({
   allowed: (folder) => (cloud && (folder === WORKSPACE || folder.startsWith(`${WORKSPACE}/`)) && folder !== WORKSPACE) || hub.current().rooms.some((r) => r.path === folder),
 });
 process.once('exit', () => devRunner.stopAll());
+// Navegador do DevLand: um Chrome sem janela que a pessoa vê e usa no painel e que os agentes usam pela API (abas, print,
+// clicar, digitar). Só no computador da pessoa (fora do Cloud e do Docker) e com o terminal ligado: abre sites e roda
+// scripts neles. Sem Chrome/Chromium/Brave/Edge instalado, o painel diz o que instalar. DEVLAND_BROWSER=0 desliga.
+const browserFlag = process.env.DEVLAND_BROWSER?.trim();
+const browser = !cloud && !config.inDocker && config.terminal && !(browserFlag && !isTruthy(browserFlag))
+  ? new BrowserService({ profileDir: join(config.dataDir, 'browser-profile'), dataDir: config.dataDir, log: (m) => log.info(m) })
+  : undefined;
+process.once('exit', () => browser?.stop());
 
 const api = createApiHandler({
   preview,
@@ -682,7 +692,18 @@ const api = createApiHandler({
   devRunner,
   resumeWithMessage: ptys ? (id, text) => ptys.sendMessage(id, withPreviewHint(text)) : undefined,
   onPreviewFail: (reason) => office.noticeSystem('preview-fail', 'warn', tr('🌐 A prévia não abriu: {0}', [reason])),
-  onPreviewOpen: (port) => office.noticeSystem('preview', 'info', tr('🌐 Abrindo a prévia do site na porta {0}.', [port]), { previewPort: port }),
+  onPreviewOpen: (port) => {
+    // Com o navegador do DevLand, a prévia pedida pelo agente abre numa aba dele (endereço de verdade, sem proxy).
+    if (browser?.binary) {
+      browser.open(`http://localhost:${port}`).then(
+        () => office.noticeSystem('preview', 'info', tr('🌐 Abrindo o site (localhost:{0}) no navegador do DevLand.', [port]), { browser: true }),
+        () => office.noticeSystem('preview', 'info', tr('🌐 Abrindo a prévia do site na porta {0}.', [port]), { previewPort: port }),
+      );
+      return;
+    }
+    office.noticeSystem('preview', 'info', tr('🌐 Abrindo a prévia do site na porta {0}.', [port]), { previewPort: port });
+  },
+  browser: browser ? createBrowserRoutes({ browser, devRunner, onOpened: () => office.noticeSystem('browser', 'info', tr('🌐 Um agente abriu uma página no navegador do DevLand.'), { browser: true }) }) : undefined,
   attachments,
   dictation,
   deliveries,
@@ -1015,6 +1036,7 @@ function shutdown(signal: string): void {
   accounts.stop();
   hub.stop();
   terminals?.stop();
+  browser?.stop();
   timeline?.stop();
   permissions?.stop();
   messages?.stop();
