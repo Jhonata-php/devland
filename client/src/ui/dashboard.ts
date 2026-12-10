@@ -488,7 +488,7 @@ export class Dashboard implements UiComponent {
 
   private logo(a: AccountInfo, big = false): HTMLElement {
     const p = a.provider ?? 'claude';
-    const el = icon(LOGO[p]);
+    const el = icon(LOGO[p === 'codex' ? 'codex' : 'claude']);
     el.className = `dash-logo is-${p}${big ? ' is-big' : ''}`;
     return el;
   }

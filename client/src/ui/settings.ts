@@ -93,6 +93,7 @@ export class SettingsPopover implements UiComponent {
   private theme: ReturnType<typeof segmented<UiPrefs['theme']>>;
   private view: ReturnType<typeof segmented<UiPrefs['view']>>;
   private uiTheme: ReturnType<typeof segmented<UiPrefs['uiTheme']>>;
+  private coreLayout: ReturnType<typeof segmented<UiPrefs['coreLayout']>>;
   private language: ReturnType<typeof segmented<LanguageChoice>>;
   private soundGroup: SoundSettingsGroup;
   private demoGroup: HTMLElement;
@@ -184,6 +185,22 @@ export class SettingsPopover implements UiComponent {
     this.view.row.hidden = true; // o escritório virou a página Mapa do Painel: não há mais dois modos
     this.uiTheme = segmented<UiPrefs['uiTheme']>(tr('Cores'), [['dark', tr('Escuro')], ['light', tr('Claro')], ['auto', tr('Automático')]], (v) => ctx.updatePrefs({ uiTheme: v }));
     this.uiTheme.row.append(h('span', { class: 'ui-set__hint', text: tr('Automático: segue o tema do sistema (claro de dia, escuro à noite, se ele trocar sozinho).') }));
+    this.coreLayout = segmented<UiPrefs['coreLayout']>(
+      tr('Salas comuns'),
+      [
+        ['full', tr('Completas')],
+        ['compact', tr('Compactas')],
+      ],
+      (v) => {
+        if (v === ctx.prefs.coreLayout) return;
+        ctx.updatePrefs({ coreLayout: v });
+        // as salas de projeto mudam de coluna: o prédio é montado de novo ao carregar a página
+        location.reload();
+      },
+    );
+    this.coreLayout.row.append(
+      h('span', { class: 'ui-set__hint', text: tr('Compactas: só a recepção e um lounge com copa, sem banheiros, deixando mais espaço para as salas de projeto. A página recarrega.') }),
+    );
     this.soundGroup = new SoundSettingsGroup(ctx, sound);
 
     // Nomes dos idiomas sempre na própria língua, para quem não entende o idioma atual achar o seu.
@@ -314,6 +331,13 @@ export class SettingsPopover implements UiComponent {
         this.bubbles.row,
         this.liveliness.row,
         this.daylight.row,
+        this.coreLayout.row,
+        sw(
+          'powerSave',
+          tr('Economia de energia'),
+          tr('Escritório sempre a 10 quadros por segundo (5 com a janela sem foco), mesmo com gente andando, e cenário em resolução menor. Menos CPU e bateria; quem anda fica um pouco aos saltos.'),
+          flip('powerSave'),
+        ),
       ),
       h(
         'div',
@@ -326,6 +350,7 @@ export class SettingsPopover implements UiComponent {
           h('div', { class: 'ui-set__text' }, h('span', { class: 'ui-set__label', text: tr('Testar notificação') }), (this.testHint = h('span', { class: 'ui-set__hint', text: tr('Manda um aviso de teste aos aparelhos com as notificações ligadas.') }))),
           h('button', { class: 'ui-btn', type: 'button', text: tr('Enviar teste'), on: { click: () => void this.testNotify() } }),
         ),
+        sw('quotaAlerts', tr('Avisos de limite de uso'), tr('Avisa uma vez quando uma janela de 5 h ou da semana chega a 80% e a 95% (por conta, até reiniciar).'), flip('quotaAlerts')),
       ),
       this.soundGroup.el,
       h('div', { class: 'ui-set-group' }, h('h3', { text: tr('Idioma') }), this.language.row),
@@ -402,6 +427,7 @@ export class SettingsPopover implements UiComponent {
     this.theme.set(p.theme);
     this.view.set(p.view);
     this.uiTheme.set(p.uiTheme);
+    this.coreLayout.set(p.coreLayout);
     this.language.set(savedLanguage());
     this.soundGroup.render();
     setHidden(this.demoGroup, this.ctx.store.mock || access().remote);

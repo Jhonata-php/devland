@@ -5,6 +5,8 @@ Obrigado por querer contribuir com o DevLand! Relatos de bugs, ideias e melhoria
 ## Antes de começar
 
 - Para bugs e ideias, procure nas [issues](https://github.com/marmottajr/habblaud/issues) se o assunto já foi registrado.
+- Para relatar uma vulnerabilidade, use o relato privado do GitHub e veja o [SECURITY.md](SECURITY.md); não abra
+  issue pública.
 - Para mudanças maiores ou que alterem o comportamento do DevLand, abra uma issue para conversar sobre a proposta antes de implementar.
 - Prefira mudanças pequenas e focadas. Se a alteração muda o que aparece ou acontece no escritório, descreva esse comportamento no pull request.
 
