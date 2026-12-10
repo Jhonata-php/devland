@@ -86,7 +86,7 @@ export interface PtyManagerOptions {
   /** Sessão nova sem conta pedida: id da conta com mais folga de uso (padrão: a conta padrão). */
   pickAccount?: (accounts: PtyAccount[]) => string | undefined;
   /** A conversa ainda está aberta em algum lugar (no escritório)? Retomar pelo histórico só vale para as encerradas. */
-  sessionOpen?: (sessionId: string) => boolean;
+  sessionOpen?: (account: string, sessionId: string) => boolean;
   agent: (id: string) => PtyAgentRef | undefined;
   onChange: () => void;
   env?: NodeJS.ProcessEnv;
@@ -308,7 +308,7 @@ export class PtyManager {
     if (typeof p.sessionId !== 'string' || !SESSION_ID.test(p.sessionId)) throw new PtyError(400, tr('sessão inválida'));
     const account = this.opts.accounts().find((a) => a.id === p.account);
     if (!account) throw new PtyError(400, tr('conta desconhecida'));
-    if (this.opts.sessionOpen?.(p.sessionId)) throw new PtyError(409, tr('esta conversa ainda está aberta'));
+    if (this.opts.sessionOpen?.(account.id, p.sessionId) || this.resumedElsewhere(p.sessionId, '')) throw new PtyError(409, tr('esta conversa ainda está aberta'));
     const projects = join(account.dir, 'projects');
     let cwd: string | undefined;
     try {

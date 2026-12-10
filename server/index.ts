@@ -631,7 +631,7 @@ const ptys = spawnPty
       // Sessão nova sem conta pedida (Novo, Nova sessão, primeiro agente): a conta conectada com mais folga (o maior uso entre 5 h e
       // semana, o menor vence); sem números, a padrão. Uma conversa em andamento fica na conta dela.
       pickAccount: pickAccountId,
-      sessionOpen: (sessionId) => hub.current().agents.some((a) => a.sessionId === sessionId && a.status !== 'offline' && a.status !== 'done'),
+      sessionOpen: (account, sessionId) => hub.current().agents.some((a) => a.account === account && a.sessionId === sessionId && a.status !== 'offline' && a.status !== 'done'),
       agent: (id) => {
         const a = office.get(id);
         return a && { id: a.id, kind: a.kind, account: a.account, sessionId: a.sessionId, cwd: office.roomPath(a.roomId) };
@@ -1119,9 +1119,10 @@ if (!cloud && ptys && !(process.env.DEVLAND_RESUME_ON_START?.trim() && !isTruthy
   };
   if (wasOpen.length) {
     setTimeout(() => {
-      const present = new Set(hub.current().agents.map((a) => a.sessionId));
+      // A mesma conversa aberta noutra conta (ex.: o app do Claude reabriu na conta antiga) não conta: compara conta e sessão.
+      const present = new Set(hub.current().agents.filter((a) => a.status !== 'offline' && a.status !== 'done').map((a) => `${a.account}:${a.sessionId}`));
       for (const a of wasOpen) {
-        if (present.has(a.sessionId)) continue;
+        if (present.has(`${a.account}:${a.sessionId}`)) continue;
         try {
           ptys.resume(a);
           log.info(tr('Retomando a conversa {0} em {1}.', [a.sessionId, a.cwd]));
