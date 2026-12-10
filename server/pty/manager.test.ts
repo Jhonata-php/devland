@@ -429,3 +429,53 @@ describe('carregar o node-pty e achar o claude', () => {
     }),
   );
 });
+
+describe('PtyManager: continuar noutra conta', () => {
+  function twoAccounts(session: Record<string, unknown>) {
+    const root = mkdtempSync(join(tmpdir(), 'switch-'));
+    const from = join(root, 'a');
+    const to = join(root, 'b');
+    mkdirSync(join(from, 'projects', 'p'), { recursive: true });
+    writeFileSync(join(from, 'projects', 'p', `${SESSION}.jsonl`), `{"cwd":"${tmpdir()}"}\n`);
+    const s = setup({
+      session: { sessionId: SESSION, startedAt: STARTED, ...session },
+      accounts: () => [
+        { id: 'acc', dir: from, isDefault: false },
+        { id: 'acc2', dir: to, isDefault: false },
+      ],
+    });
+    return { ...s, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  }
+
+  it('sessão do terminal: encerra lá e continua na outra conta', async () => {
+    const s = twoAccounts({ entrypoint: 'cli' });
+    const info = await s.manager.switchAccount(`acc:${PID}`, 'acc2');
+    expect(s.killPid).toHaveBeenCalledOnce();
+    expect(info.account).toBe('acc2');
+    expect(info.resumed).toBe(SESSION);
+    s.cleanup();
+  });
+
+  it('sessão do app do Claude: não encerra o app (ele reabriria) e continua na outra conta', async () => {
+    const s = twoAccounts({ entrypoint: 'claude-desktop' });
+    const info = await s.manager.switchAccount(`acc:${PID}`, 'acc2');
+    expect(s.killPid).not.toHaveBeenCalled();
+    expect(info.account).toBe('acc2');
+    s.cleanup();
+  });
+
+  it('clique repetido não abre a conversa em dobro', async () => {
+    const s = twoAccounts({ entrypoint: 'claude-desktop' });
+    await s.manager.switchAccount(`acc:${PID}`, 'acc2');
+    const err = await rejects(s.manager.switchAccount(`acc:${PID}`, 'acc2'), 409);
+    expect(err.message).toMatch(/acc2/);
+    expect(s.spawned).toHaveLength(1);
+    s.cleanup();
+  });
+
+  it('assumir uma sessão do app do Claude é recusado (o app a reabriria)', async () => {
+    const s = setup({ session: { sessionId: SESSION, startedAt: STARTED, entrypoint: 'claude-desktop' } });
+    await rejects(s.manager.takeover(`acc:${PID}`), 409);
+    expect(s.killPid).not.toHaveBeenCalled();
+  });
+});

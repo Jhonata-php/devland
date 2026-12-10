@@ -191,6 +191,13 @@ interface Pty {
 interface ExternalProc {
   pid: number;
   proc: ProcInfo;
+  /** De onde a sessão veio (registro do Claude Code): 'cli' = terminal; 'claude-desktop' = app do Claude. */
+  entrypoint?: string;
+}
+
+/** Sessão do app do Claude (ou outro app que reabre a própria sessão): encerrar lá não adianta, o app reabre na conta dele. */
+function appOwned(entrypoint: string | undefined): boolean {
+  return !!entrypoint && entrypoint !== 'cli';
 }
 
 /** O que uma sessão nova precisa, já validado (pasta, conta e tamanho). */
@@ -352,12 +359,18 @@ export class PtyManager {
     const from = accounts.find((a) => a.id === agent.account);
     const to = accounts.find((a) => a.id === accountId);
     if (!from || !to) throw new PtyError(400, tr('conta desconhecida'));
+    // Clique repetido (ou o app reabriu a sessão na conta antiga): a conversa já continua num terminal daqui.
+    const dup = this.resumedElsewhere(agent.sessionId, agentId);
+    if (dup) throw new PtyError(409, tr('esta conversa já continua na conta {0}, num terminal do DevLand', [dup.info.account]));
+    // Sessão do app do Claude: não encerra lá (o app reabriria na conta antiga e a conversa ficaria em dobro); a conversa
+    // segue na conta nova num terminal daqui e a do app fica parada.
+    const keepOrigin = !this.byAgent(agentId) && appOwned((await this.external(agentId)).entrypoint);
     const plan = this.plan({ cwd: agent.cwd, account: to.id }, this.takeovers.size);
     if (!copyTranscript(from.dir, to.dir, agent.sessionId)) throw new PtyError(409, tr('não achei o histórico desta conversa na conta de origem'));
     // Sem isso a sessão retomada para na pergunta "você confia nesta pasta?" da conta nova e não continua.
     if (!copyTrust(claudeConfigFile(from.dir, from.isDefault), claudeConfigFile(to.dir, to.isDefault), agent.cwd)) log.warn(tr('A {0} ainda não confia na pasta {1}: o Claude Code vai perguntar antes de continuar.', [to.id, agent.cwd]));
-    await this.stop(agentId);
-    const info = this.spawn(plan, { resume: agent.sessionId, from: agentId, ...(prompt ? { prompt } : {}) });
+    if (!keepOrigin) await this.stop(agentId);
+    const info = this.spawn(plan, { resume: agent.sessionId, ...(keepOrigin ? {} : { from: agentId }), ...(prompt ? { prompt } : {}) });
     log.info(tr('Agente {0} passou da conta {1} para a {2} (sessão {3}).', [agentId, from.id, to.id, agent.sessionId]));
     return info;
   }
@@ -408,6 +421,9 @@ export class PtyManager {
     // As outras tomadas em andamento já têm uma vaga prometida.
     const plan = this.plan({ cwd: agent.cwd, account: agent.account, cols: size.cols, rows: size.rows, model: size.model }, this.takeovers.size - 1);
     const ext = await this.external(agentId);
+    if (appOwned(ext.entrypoint)) throw new PtyError(409, tr('esta sessão é do app do Claude: continue por lá (encerrar aqui faria o app reabri-la)'));
+    const dup = this.resumedElsewhere(agent.sessionId, agentId);
+    if (dup) return { ...dup.info };
     try {
       await this.killPid(ext.pid, ext.proc);
     } catch (err) {
@@ -610,6 +626,12 @@ export class PtyManager {
     }
   }
 
+  /** Terminal daqui, vivo, que já continua esta conversa (outro agente que não `agentId`). */
+  private resumedElsewhere(sessionId: string, agentId: string): Pty | undefined {
+    for (const t of this.ptys.values()) if (t.info.resumed === sessionId && t.info.exitedAt === undefined && t.info.agentId !== agentId) return t;
+    return undefined;
+  }
+
   private byAgent(agentId: string): Pty | undefined {
     for (const t of this.ptys.values()) if (t.info.agentId === agentId && t.info.exitedAt === undefined) return t;
     return undefined;
@@ -639,7 +661,7 @@ export class PtyManager {
     } catch {
       throw new PtyError(409, tr('a sessão não está mais aberta'));
     }
-    const r = (registered ?? {}) as { sessionId?: unknown; startedAt?: unknown; procStart?: unknown };
+    const r = (registered ?? {}) as { sessionId?: unknown; startedAt?: unknown; procStart?: unknown; entrypoint?: unknown };
     if (r.sessionId !== agent.sessionId) throw new PtyError(409, tr('o processo não é mais desta sessão'));
     if (!this.isAlive(pid)) throw new PtyError(409, tr('a sessão não está mais aberta'));
     const reg: RegisteredProc = {
@@ -649,7 +671,7 @@ export class PtyManager {
     const proc = await this.procInfo(pid);
     if (!proc) throw new PtyError(409, tr('não consegui conferir o processo desta sessão (talvez já tenha encerrado)'));
     if (!sameProcess(reg, proc)) throw new PtyError(409, tr('o processo {0} não é mais esta sessão do Claude Code (registro antigo?)', [pid]));
-    return { pid, proc };
+    return { pid, proc, ...(typeof r.entrypoint === 'string' ? { entrypoint: r.entrypoint } : {}) };
   }
 
   /** O processo `pid` ainda é o mesmo de `proc` (vivo, mesmo executável e mesmo início)? */

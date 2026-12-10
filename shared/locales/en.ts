@@ -162,6 +162,8 @@ export const EN: Readonly<Record<string, string>> = {
   "tipo de evento inválido": "invalid event type",
   "Selecionar: ⌥ + arrastar · Copiar: ⌘C · Colar: ⌘V": "Select: ⌥ + drag · Copy: ⌘C · Paste: ⌘V",
   "Selecionar: Shift + arrastar · Copiar: Ctrl+Shift+C · Colar: Ctrl+Shift+V": "Select: Shift + drag · Copy: Ctrl+Shift+C · Paste: Ctrl+Shift+V",
+  "esta conversa já continua na conta {0}, num terminal do DevLand": "this conversation already continues on account {0}, in a DevLand terminal",
+  "esta sessão é do app do Claude: continue por lá (encerrar aqui faria o app reabri-la)": "this session belongs to the Claude app: continue there (ending it here would make the app reopen it)",
   "Agente {0} passou da conta {1} para a {2} (sessão {3}).": "Agent {0} moved from account {1} to {2} (session {3}).",
   "não achei o histórico desta conversa na conta de origem": "could not find this conversation history in the source account",
   "escolha outra conta": "choose another account",
