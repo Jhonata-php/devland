@@ -68,15 +68,25 @@ export function loadLiveAgents(file: string): LiveAgent[] {
  * Pasta verdadeira da conversa, lida do próprio histórico (o Claude Code grava "cwd" em cada linha). A lista salva pode vir
  * trocada (PIDs reaproveitados misturaram duas conversas uma vez), e retomar na pasta errada se repetia a cada reinício.
  */
-export function transcriptCwd(path: string | undefined): string | undefined {
+export function transcriptCwd(path: string | undefined, maxBytes = 64 * 1024): string | undefined {
   if (!path) return undefined;
   let fd: number | undefined;
   try {
     fd = openSync(path, 'r');
-    const buf = Buffer.alloc(64 * 1024);
-    const n = readSync(fd, buf, 0, buf.length, 0);
-    const m = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(buf.subarray(0, n).toString('utf8'));
-    return m ? projectRoot(JSON.parse(`"${m[1]}"`) as string) : undefined;
+    // Lê em blocos (o primeiro "cwd" pode vir depois de um resumo longo); a sobreposição pega o que cair na divisa.
+    const CHUNK = 64 * 1024;
+    const OVERLAP = 4096;
+    const buf = Buffer.alloc(CHUNK);
+    let carry = '';
+    for (let pos = 0; pos < maxBytes; pos += CHUNK) {
+      const n = readSync(fd, buf, 0, CHUNK, pos);
+      if (n <= 0) break;
+      const text = carry + buf.subarray(0, n).toString('utf8');
+      const m = /"cwd":"((?:[^"\\]|\\.)*)"/.exec(text);
+      if (m) return projectRoot(JSON.parse(`"${m[1]}"`) as string);
+      carry = text.slice(-OVERLAP);
+    }
+    return undefined;
   } catch {
     return undefined;
   } finally {

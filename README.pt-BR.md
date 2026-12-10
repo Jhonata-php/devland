@@ -756,6 +756,7 @@ Tudo funciona sem configurar nada. Se precisar ajustar, use variáveis de ambien
 | `DEVLAND_ALLOWED_HOSTS` | — | Nomes extras aceitos no endereço (ex.: `meu-mac.local`), além de `localhost` e IPs. |
 | `DEVLAND_TERMINAL` | ligado (só com acesso local) | `0` desliga o terminal, responder e mandar mensagens pelo escritório e o editor de personagem. Com a porta exposta eles já ficam desligados, sem opção de ligar. |
 | `DEVLAND_PTY` | desligado | `1` liga o terminal interativo (abrir, assumir e encerrar sessões do Claude Code pelo escritório; só com acesso local e fora do Docker) e o **Novo agente** (também no Docker, pelo `npm run codex:bridge`). Leia o aviso em [Privacidade e segurança](#privacidade-e-segurança). |
+| `DEVLAND_AUTO_SWITCH` | ligado | Com o terminal interativo, um agente parado numa conta que estourou o limite passa sozinho para a conta do Claude com mais folga (mesma conversa) e continua de onde parou. `0` desliga (fica só o botão **Continuar na <conta>**). |
 | `DEVLAND_CLAUDE_BIN` | `claude` do PATH | O executável do Claude Code que o terminal interativo e o Novo agente rodam. |
 | `DEVLAND_REMOTE_ALLOW` | `permissions` | O que o [celular com login](#celular-com-login-e-https-aprovando-pedidos) pode fazer: `permissions`, `messages`, `terminal`, `spawn` (separados por vírgula) ou `none`. Os outros `DEVLAND_REMOTE_*` são escritos pelo `npm run remote:setup`. |
 | `DEVLAND_MENSAGENS` | ligado (com o terminal) | `0` desliga só as mensagens pelo escritório (a caixa no terminal e nos detalhes do agente). |

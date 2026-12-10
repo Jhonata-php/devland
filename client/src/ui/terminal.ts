@@ -663,10 +663,12 @@ export class TerminalPanel implements UiComponent, TerminalControl {
   private movable: Movable;
   /** Caixa de mensagem do rodapé (só a sessão ao vivo de um agente principal). */
   private composer: MessageComposer;
+  /** Histórico: retomar a conversa encerrada (terminal interativo ligado). */
+  private resumeBtn: HTMLButtonElement;
 
   constructor(
     private ctx: UiContext,
-    pty?: PtyControl,
+    private pty?: PtyControl,
   ) {
     this.actions = pty ? new TermActions(ctx, pty, true) : null;
     this.tabs = new TermTabs(ctx);
@@ -751,7 +753,8 @@ export class TerminalPanel implements UiComponent, TerminalControl {
     this.glyph = h('span', { class: 'ui-term__glyph', attrs: { 'aria-hidden': 'true' } });
     this.statusText = h('span', { class: 'ui-term__status-text' });
     this.statusTime = h('span', { class: 'ui-term__status-time' });
-    this.status = h('p', { class: 'ui-term__status' }, this.glyph, this.statusText, this.statusTime);
+    this.resumeBtn = h('button', { class: 'ui-btn ui-btn--sm ui-btn--accent ui-term__resume', type: 'button', hidden: true, text: tr('Retomar conversa'), on: { click: () => this.resumeSession() } });
+    this.status = h('p', { class: 'ui-term__status' }, this.glyph, this.statusText, this.statusTime, this.resumeBtn);
     // Esc na caixa devolve o foco à conversa (o próximo fecha o terminal).
     this.composer = new MessageComposer(ctx, 'terminal', { onEscape: () => this.focusLog() });
 
@@ -1379,6 +1382,19 @@ export class TerminalPanel implements UiComponent, TerminalControl {
     setText(this.newBtn, this.unread > 0 ? tr('↓ Novas mensagens') : tr('↓ Ir para o fim'));
   }
 
+  private resumeSession(): void {
+    const s = this.session;
+    if (!s || !this.pty) return;
+    this.resumeBtn.disabled = true;
+    this.pty
+      .resumeSession(s.account, s.sessionId)
+      .then(() => this.close())
+      .catch((err: Error) => {
+        this.resumeBtn.disabled = false;
+        setText(this.statusText, tr('Não deu para retomar: {0}', [err.message]));
+      });
+  }
+
   private renderFooter(): void {
     if (this.id === null) return;
     const now = this.ctx.now();
@@ -1393,8 +1409,10 @@ export class TerminalPanel implements UiComponent, TerminalControl {
       setText(this.statusTime, '');
       setHidden(this.statusTime, true);
       setText(this.glyph, '■');
+      setHidden(this.resumeBtn, !this.pty?.enabled || !!this.session.open);
       return;
     }
+    setHidden(this.resumeBtn, true);
     const agent = this.ctx.agent(this.id);
     const provider = providerOf(agent ?? this.last);
     this.frames = spinnerFrames(provider);

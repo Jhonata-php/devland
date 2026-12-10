@@ -10,6 +10,11 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+- **Troca automática de conta no limite.** Com o terminal interativo ligado (`DEVLAND_PTY=1`), um agente principal do Claude Code parado (ocioso ou esperando você) num terminal aberto pelo DevLand, numa conta que estourou o limite de 5 horas ou da semana, passa sozinho para a conta do Claude com mais folga, com o mesmo histórico (o caminho do botão "Continuar na <conta>"), e recebe o pedido para continuar de onde parou. A pasta em que a conta de origem confiava passa a ser confiável na de destino (senão a sessão parava na pergunta). Sessões de outro terminal ou do app do Claude não são encerradas: o escritório avisa e fica o botão. `DEVLAND_AUTO_SWITCH=0` desliga.
+- **Retomar conversa pelo histórico.** Uma sessão encerrada aberta pelo histórico ganha o botão **Retomar conversa** (`claude --resume`, na conta e na pasta dela), com o terminal interativo ligado.
+- **Agentes voltam depois de reiniciar (local).** Fora do Cloud, as conversas dos terminais abertos pelo DevLand são guardadas em `<dados>/pty-sessions.json` e retomadas quando ele sobe de novo (atualização, queda, reinício). `DEVLAND_RESUME_ON_START=0` desliga.
+
 ### Corrigido
 - **Ditado mais rápido.** O Whisper local passa a decodificar de forma gulosa (`-bs 1 -bo 1 -nf`) e com todos os núcleos (até 8), e a API `/v1/audio/transcriptions` aceita `language` (ex.: `pt`) para pular a detecção automática de idioma (que custava uma passada a mais). `DEVLAND_WHISPER_FAST=0` volta ao padrão do whisper.cpp; `DEVLAND_WHISPER_THREADS` escolhe os núcleos.
 - **API de IA: cliente que desiste não derruba mais o DevLand.** Ao cancelar o pedido ao Ollama (timeout ou "Parar" do outro sistema) o stream emitia um erro sem tratamento e o processo caía, reiniciando o container e retomando todos os agentes. Agora o encaminhamento usa `pipeline` e trata o erro dos dois lados.

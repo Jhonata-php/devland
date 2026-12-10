@@ -54,6 +54,7 @@ import { createBuildReader, readBuildInfo } from './build';
 import { ensureDevLandPlugins } from './accounts/plugins';
 import { PushService } from './push/service';
 import { pickAccountByLoad } from './pty/pick-account';
+import { AutoSwitcher } from './pty/auto-switch';
 import { dedupeLive, loadLiveAgents, saveLiveAgents, transcriptCwd, withResuming, type LiveAgent } from './pty/live-agents';
 import { ensureUsageTap } from './accounts/usage-tap';
 import { UpdateChecker } from './updates/checker';
@@ -538,6 +539,7 @@ const ptys = spawnPty
       // Sessão nova sem conta pedida (Novo, Nova sessão, primeiro agente): a conta conectada com mais folga (o maior uso entre 5 h e
       // semana, o menor vence); sem números, a padrão. Uma conversa em andamento fica na conta dela.
       pickAccount: pickAccountId,
+      sessionOpen: (sessionId) => hub.current().agents.some((a) => a.sessionId === sessionId && a.status !== 'offline' && a.status !== 'done'),
       agent: (id) => {
         const a = office.get(id);
         return a && { id: a.id, kind: a.kind, account: a.account, sessionId: a.sessionId, cwd: office.roomPath(a.roomId) };
@@ -548,6 +550,29 @@ const ptys = spawnPty
   : undefined;
 late.ptys = ptys;
 late.ptyOff = ptyOff;
+// Troca automática de conta: agente cuja conta estourou o limite vai sozinho para a conta do Claude com mais folga (o mesmo
+// caminho do botão "Continuar na <conta>"). Precisa do terminal interativo; DEVLAND_AUTO_SWITCH=0 desliga.
+const autoSwitchFlag = process.env.DEVLAND_AUTO_SWITCH?.trim();
+if (ptys && !(autoSwitchFlag && !isTruthy(autoSwitchFlag))) {
+  const accountName = (id: string) => hub.current().accounts.find((a) => a.id === id)?.name ?? id;
+  const switcher = new AutoSwitcher({
+    switchAccount: (agentId, accountId, prompt) => ptys.switchAccount(agentId, accountId, prompt),
+    onSwitched: (p) => {
+      const text = tr('🔀 {0} ficou sem limite: o agente {1} continuou na {2}.', [accountName(p.from), p.agentId, accountName(p.to)]);
+      log.info(text);
+      office.noticeSystem(`autoswitch:${p.agentId}`, 'success', text);
+    },
+    eligible: (agentId) => ptys.list().some((t) => t.agentId === agentId && t.exitedAt === undefined),
+    onBlocked: (p) => office.noticeSystem(`autoswitch:${p.agentId}`, 'warn', tr('{0} ficou sem limite. O agente {1} roda fora do DevLand: abra o terminal dele e clique em "Continuar na {2}".', [accountName(p.from), p.agentId, accountName(p.to)])),
+    onFailed: (p, err) => log.warn(tr('Não deu para trocar o agente {0} de conta sozinho: {1}', [p.agentId, errMsg(err)])),
+  });
+  hub.onSnapshot((snap) => switcher.check(snap.agents, snap.accounts, snap.serverTime));
+  // O snapshot só sai quando algo muda: com todos parados, conferir também de tempos em tempos.
+  setInterval(() => {
+    const snap = hub.current();
+    switcher.check(snap.agents, snap.accounts, Date.now());
+  }, 30_000).unref();
+}
 // DevLand Cloud: conectar contas pela web roda os logins num terminal escondido, como o usuário dos agentes.
 const agentUser = agentRunAs();
 // Cloud: o tap de uso (cartões de 5 h e semana) entra sozinho no statusLine de cada conta do Claude Code.
@@ -935,6 +960,47 @@ if (cloud && agentUser && ptys) {
       log.warnOnce('live-agents', tr('Não deu para guardar os agentes ativos: {0}', [errMsg(err)]));
     }
   }, 10_000).unref();
+}
+
+// Local (Mac/PC, fora do Cloud): os terminais abertos pelo DevLand morrem quando ele reinicia (atualização, queda, reinício do
+// serviço). Guarda as conversas desses terminais e, ao subir, retoma cada uma (`claude --resume`, na mesma pasta e conta).
+// Sessões abertas noutro terminal não entram: essas continuam vivas lá. DEVLAND_RESUME_ON_START=0 desliga.
+if (!cloud && ptys && !(process.env.DEVLAND_RESUME_ON_START?.trim() && !isTruthy(process.env.DEVLAND_RESUME_ON_START.trim()))) {
+  const localLiveFile = join(config.dataDir, 'pty-sessions.json');
+  const wasOpen = loadLiveAgents(localLiveFile);
+  const bootAt = Date.now();
+  const ownNow = (): LiveAgent[] => {
+    const out: LiveAgent[] = [];
+    for (const t of ptys.list()) {
+      if (t.exitedAt !== undefined) continue;
+      const a = office.get(t.agentId);
+      const sessionId = a?.sessionId || t.resumed;
+      if (sessionId && t.cwd) out.push({ account: t.account, sessionId, cwd: t.cwd });
+    }
+    return dedupeLive(out);
+  };
+  if (wasOpen.length) {
+    setTimeout(() => {
+      const present = new Set(hub.current().agents.map((a) => a.sessionId));
+      for (const a of wasOpen) {
+        if (present.has(a.sessionId)) continue;
+        try {
+          ptys.resume(a);
+          log.info(tr('Retomando a conversa {0} em {1}.', [a.sessionId, a.cwd]));
+        } catch (err) {
+          log.warn(tr('Não deu para retomar {0}: {1}', [a.sessionId, errMsg(err)]));
+        }
+      }
+    }, 8_000).unref();
+  }
+  setInterval(() => {
+    if (!persistLive || shuttingDown) return;
+    try {
+      saveLiveAgents(localLiveFile, withResuming(ownNow(), wasOpen, Date.now() - bootAt));
+    } catch (err) {
+      log.warnOnce('pty-sessions', tr('Não deu para guardar os agentes ativos: {0}', [errMsg(err)]));
+    }
+  }, 5_000).unref();
 }
 
 let shuttingDown = false;

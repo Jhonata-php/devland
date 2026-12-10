@@ -94,6 +94,11 @@ export function createPtyRoutes(
       const body = (await readJson(req)) as Record<string, unknown>;
       return sendJson(res, 201, ptys.create({ cwd: body?.cwd, account: body?.account, cols: body?.cols, rows: body?.rows, model: body?.model }));
     }
+    if (rawId === 'resume') {
+      if (method !== 'POST') return notAllowed(res, 'POST');
+      const body = (await readJson(req)) as Record<string, unknown>;
+      return sendJson(res, 201, ptys.resumeClosed({ account: body?.account, sessionId: body?.sessionId }));
+    }
     if (rawId === 'codex') {
       if (method !== 'POST') return notAllowed(res, 'POST');
       const body = (await readJson(req)) as Record<string, unknown>;

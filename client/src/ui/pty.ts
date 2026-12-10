@@ -11,7 +11,7 @@ import type { UiComponent, UiContext } from './context';
 import { h, iconButton, setHidden, setText } from './dom';
 import { ICONS } from './icons';
 import { maximizeButton, Movable } from './movable';
-import { closePty, createCodexPty, createPty, sendPtyInput, stopAgent, takeoverAgent } from './ptyapi';
+import { closePty, createCodexPty, createPty, resumeClosedSession, sendPtyInput, stopAgent, takeoverAgent } from './ptyapi';
 import type { PtyPane } from './ptypane';
 import { TermActions } from './termactions';
 import { TermTabs } from './termtabs';
@@ -34,6 +34,8 @@ export interface PtyControl {
   close(): void;
   takeover(agentId: string): Promise<void>;
   newSession(cwd: string, account?: string): Promise<string | undefined>;
+  /** Retoma uma conversa encerrada do histórico e abre o terminal dela. */
+  resumeSession(account: string, sessionId: string): Promise<void>;
   newCodex(cwd: string, prompt?: string, account?: string): Promise<void>;
   stop(agentId: string): Promise<void>;
 }
@@ -156,6 +158,11 @@ export class PtyPanel implements UiComponent, PtyControl {
     // O Claude Code leva um instante para ler o teclado; o que chega antes fica na fila do terminal.
     if (firstInput) setTimeout(() => void sendPtyInput(p.id, firstInput).catch(() => undefined), 3000);
     return p.id;
+  }
+
+  async resumeSession(account: string, sessionId: string): Promise<void> {
+    const p = await resumeClosedSession(account, sessionId);
+    if (p) this.show(p, true);
   }
 
   async newCodex(cwd: string, prompt?: string, account?: string): Promise<void> {

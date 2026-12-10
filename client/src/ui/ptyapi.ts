@@ -59,6 +59,11 @@ export function switchAgentAccount(agentId: string, account: string): Promise<Pt
   return postPty<PtyInfo>(`/api/agents/${encodeURIComponent(agentId)}/switch`, { account });
 }
 
+/** Histórico: retoma uma conversa encerrada (`claude --resume`) na conta e na pasta dela. */
+export function resumeClosedSession(account: string, sessionId: string): Promise<PtyInfo | undefined> {
+  return postPty<PtyInfo>('/api/pty/resume', { account, sessionId });
+}
+
 /** Encerra o agente (aqui ou noutro terminal). */
 export async function stopAgent(agentId: string): Promise<void> {
   await postPty(`/api/agents/${encodeURIComponent(agentId)}/stop`, {});

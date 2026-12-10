@@ -12,7 +12,7 @@
 import { stripAnsi } from '../../shared/oauth-url';
 import { isModelId, type ModelId } from '../../shared/models';
 import { runAsOptions } from '../spawn/runas';
-import { chmodSync, readFileSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
@@ -23,6 +23,8 @@ import { pidAlive } from '../sources/registry';
 import { readProcInfo, sameProcess, type ProcInfo, type RegisteredProc } from './procinfo';
 import { killWithConsoleReset } from './winkill';
 import { copyTranscript } from './transcript-copy';
+import { transcriptCwd } from './live-agents';
+import { claudeConfigFile, copyTrust } from './trust';
 import { tr } from '../../shared/i18n';
 import { isExecutableFile } from '../claude-bin';
 
@@ -82,6 +84,8 @@ export interface PtyManagerOptions {
   accounts: () => PtyAccount[];
   /** Sessão nova sem conta pedida: id da conta com mais folga de uso (padrão: a conta padrão). */
   pickAccount?: (accounts: PtyAccount[]) => string | undefined;
+  /** A conversa ainda está aberta em algum lugar (no escritório)? Retomar pelo histórico só vale para as encerradas. */
+  sessionOpen?: (sessionId: string) => boolean;
   agent: (id: string) => PtyAgentRef | undefined;
   onChange: () => void;
   env?: NodeJS.ProcessEnv;
@@ -269,6 +273,29 @@ export class PtyManager {
     return this.spawn(this.plan({ cwd: p.cwd, account: p.account }, this.takeovers.size), { resume: p.sessionId });
   }
 
+  /** Histórico: retoma uma conversa encerrada (`claude --resume`) na conta dela e na pasta gravada no histórico. */
+  resumeClosed(p: { account: unknown; sessionId: unknown }): PtyInfo {
+    if (typeof p.sessionId !== 'string' || !SESSION_ID.test(p.sessionId)) throw new PtyError(400, tr('sessão inválida'));
+    const account = this.opts.accounts().find((a) => a.id === p.account);
+    if (!account) throw new PtyError(400, tr('conta desconhecida'));
+    if (this.opts.sessionOpen?.(p.sessionId)) throw new PtyError(409, tr('esta conversa ainda está aberta'));
+    const projects = join(account.dir, 'projects');
+    let cwd: string | undefined;
+    try {
+      for (const dir of readdirSync(projects)) {
+        const file = join(projects, dir, `${p.sessionId}.jsonl`);
+        if (existsSync(file)) {
+          cwd = transcriptCwd(file, 16 * 1024 * 1024);
+          break;
+        }
+      }
+    } catch {
+      // sem pasta de projetos
+    }
+    if (!cwd) throw new PtyError(404, tr('não achei o histórico desta conversa na conta de origem'));
+    return this.resume({ cwd, account: account.id, sessionId: p.sessionId });
+  }
+
   /**
    * Encerra um agente principal. Aberto aqui: fecha o pty. Aberto noutro terminal: encerra o processo, mas só
    * se o registro de sessões da conta confirmar que aquele PID é aquela sessão do Claude Code (e o processo vivo
@@ -293,7 +320,7 @@ export class PtyManager {
    * Limite da conta estourado: leva a conversa (mesma sessão e mesmo histórico) para outra conta do Claude e retoma lá.
    * Confere tudo antes de encerrar o agente de agora; o histórico é copiado para a conta nova (pty/transcript-copy.ts).
    */
-  async switchAccount(agentId: string, accountId: unknown): Promise<PtyInfo> {
+  async switchAccount(agentId: string, accountId: unknown, prompt?: string): Promise<PtyInfo> {
     const agent = this.mainAgent(agentId);
     if (typeof accountId !== 'string' || !accountId || accountId === agent.account) throw new PtyError(400, tr('escolha outra conta'));
     if (!SESSION_ID.test(agent.sessionId)) throw new PtyError(409, tr('sessão sem id válido para retomar'));
@@ -304,8 +331,10 @@ export class PtyManager {
     if (!from || !to) throw new PtyError(400, tr('conta desconhecida'));
     const plan = this.plan({ cwd: agent.cwd, account: to.id }, this.takeovers.size);
     if (!copyTranscript(from.dir, to.dir, agent.sessionId)) throw new PtyError(409, tr('não achei o histórico desta conversa na conta de origem'));
+    // Sem isso a sessão retomada para na pergunta "você confia nesta pasta?" da conta nova e não continua.
+    if (!copyTrust(claudeConfigFile(from.dir, from.isDefault), claudeConfigFile(to.dir, to.isDefault), agent.cwd)) log.warn(tr('A {0} ainda não confia na pasta {1}: o Claude Code vai perguntar antes de continuar.', [to.id, agent.cwd]));
     await this.stop(agentId);
-    const info = this.spawn(plan, { resume: agent.sessionId, from: agentId });
+    const info = this.spawn(plan, { resume: agent.sessionId, from: agentId, ...(prompt ? { prompt } : {}) });
     log.info(tr('Agente {0} passou da conta {1} para a {2} (sessão {3}).', [agentId, from.id, to.id, agent.sessionId]));
     return info;
   }
