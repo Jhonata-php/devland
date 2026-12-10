@@ -13,6 +13,8 @@ import { gitPushAllowed, setGitPush } from '../accounts/git-permissions';
 import { FEATURES, UserError, allowedOf, cleanAllow, type Role, type UserStore } from '../cloud/users';
 import {
   LoginThrottle,
+  clientSource,
+  forwardedClient,
   PAGE_STYLE,
   cookieHeader,
   esc,
@@ -533,9 +535,10 @@ export function createCloud(deps: CloudDeps): Cloud {
   };
   /** Uma tentativa com freio (código de instalação, convite): as mesmas regras do login. */
   const guarded = (req: IncomingMessage, res: ServerResponse, run: (body: Record<string, unknown>) => Promise<boolean>) => {
-    if (throttle.retryAfter() > 0 || !throttle.begin()) {
+    const source = forwardedClient(req) || clientSource(req.socket.remoteAddress, undefined, new Set());
+    if (throttle.retryAfter(source) > 0 || !throttle.begin(source)) {
       req.resume();
-      const wait = Math.max(1, throttle.retryAfter());
+      const wait = Math.max(1, throttle.retryAfter(source));
       return sendJson(res, 429, { error: tr('Muitas tentativas. Tente de novo em {0} s.', [wait]) }, { 'Retry-After': String(wait) });
     }
     let ok = false;
@@ -544,7 +547,7 @@ export function createCloud(deps: CloudDeps): Cloud {
         ok = await run(body);
       })
       .catch((err) => fail(res, err))
-      .finally(() => throttle.end(ok));
+      .finally(() => throttle.end(source, ok));
   };
   const userOf = (req: IncomingMessage) => {
     const uid = remoteUserOf(req);

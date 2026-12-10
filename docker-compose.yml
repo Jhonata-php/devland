@@ -5,9 +5,12 @@
 #   - montagens SOMENTE LEITURA de <conta>/projects e <conta>/sessions em /claude/<conta>/...
 #     (nunca a pasta inteira da conta: lá ficam credenciais e configurações) e de ~/.devland/usage
 #     (uso de 5h/semanal capturado pelo tap de statusline) em /usage;
-#   - do Codex, SOMENTE <pasta>/sessions, <pasta>/archived_sessions e <pasta>/thread-writer-locks em
-#     /codex/<conta>/... (nunca auth.json, config.toml, history.jsonl, logs nem os bancos SQLite);
-#   - DEVLAND_CLAUDE_DIRS, DEVLAND_CODEX_DIRS, DEVLAND_ACCOUNTS e DEVLAND_USAGE_DIR.
+#   - do Codex, SOMENTE <pasta>/sessions, <pasta>/archived_sessions, <pasta>/thread-writer-locks e o arquivo
+#     <pasta>/session_index.jsonl em /codex/<conta>/... (nunca a pasta inteira: auth.json, config.toml,
+#     history.jsonl, logs e os bancos SQLite ficam no host); a pasta sem sessions/ fica de fora;
+#   - com alguma conta do Codex, SÓ o arquivo ~/.devland/codex-hook.key (a chave local do hook do Codex, criada se
+#     faltar) em /keys/codex-hook.key, somente leitura;
+#   - DEVLAND_CLAUDE_DIRS, DEVLAND_CODEX_DIRS, DEVLAND_CODEX_HOOK_KEY, DEVLAND_ACCOUNTS e DEVLAND_USAGE_DIR.
 # O Compose mescla o override automaticamente em qualquer `docker compose ...` rodado nesta pasta.
 name: habblaud
 
@@ -29,6 +32,7 @@ services:
     environment:
       DEVLAND_ALLOWED_HOSTS: ${DEVLAND_ALLOWED_HOSTS:-}
       DEVLAND_DEMO: ${DEVLAND_DEMO:-}
+      DEVLAND_ROOM_TITLES: ${DEVLAND_ROOM_TITLES:-}
       # O mesmo valor da porta publicada acima: o terminal (e o que age sobre as sessões) só liga com bind local.
       DEVLAND_BIND: ${DEVLAND_BIND:-127.0.0.1}
       DEVLAND_TERMINAL: ${DEVLAND_TERMINAL:-}
@@ -37,7 +41,8 @@ services:
       # 0 desliga a verificação de versão nova (consulta às releases no GitHub a cada 6 h).
       DEVLAND_UPDATE_CHECK: ${DEVLAND_UPDATE_CHECK:-}
       DEVLAND_LANG: ${DEVLAND_LANG:-}
-      # 0 desliga as sessões do Codex no escritório.
+      # 0 desliga as sessões do Codex no escritório. Vale também só no .env: o docker:up lê o mesmo valor (o do
+      # ambiente vence, como aqui) e aí não monta nada do Codex.
       DEVLAND_CODEX: ${DEVLAND_CODEX:-}
       # 1 liga o Novo agente pelo escritório (no Docker, quem começa a sessão é o auxiliar do host, npm run
       # codex:bridge; o terminal interativo em si não roda no container).
@@ -47,6 +52,7 @@ services:
       DEVLAND_REMOTE_PASSWORD_HASH: ${DEVLAND_REMOTE_PASSWORD_HASH:-}
       DEVLAND_REMOTE_ALLOW: ${DEVLAND_REMOTE_ALLOW:-}
       DEVLAND_REMOTE_INSECURE_HTTP: ${DEVLAND_REMOTE_INSECURE_HTTP:-}
+      DEVLAND_REMOTE_TRUST_PROXY: ${DEVLAND_REMOTE_TRUST_PROXY:-}
       # Habblaud World (ligado por padrão: server.habblaud.com; nada sai antes de criar a conta). HABBLAUD_WORLD=0 desliga tudo.
       HABBLAUD_WORLD: ${HABBLAUD_WORLD:-}
       HABBLAUD_WORLD_URL: ${HABBLAUD_WORLD_URL:-}

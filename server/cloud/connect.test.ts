@@ -12,7 +12,7 @@ function fakeSpawn() {
   const spawn: SpawnPty = (file, args, o) => {
     let onData: (d: string) => void = () => {};
     let onExit: (e: { exitCode: number }) => void = () => {};
-    const rec = { file, args, env: o.env, written: [] as string[], emit: (d: string) => onData(d), exit: (c: number) => onExit({ exitCode: c }) };
+    const rec = { file, args: args as string[], env: o.env, written: [] as string[], emit: (d: string) => onData(d), exit: (c: number) => onExit({ exitCode: c }) };
     procs.push(rec);
     const p: PtyProcess = { pid: 1, onData: (cb) => void (onData = cb), onExit: (cb) => void (onExit = cb), write: (d) => void rec.written.push(d), resize: () => {}, kill: () => {} };
     return p;

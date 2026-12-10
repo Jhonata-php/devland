@@ -19,6 +19,7 @@ import { tr } from '../../shared/i18n';
 import { agentRunAs, runAsOptions } from './runas';
 import { isModelId } from '../../shared/models';
 import { isRoleId, type RoleId } from '../../shared/roles';
+import { claudeLaunch } from '../claude-bin';
 import { attachmentsRoot, promptWithAttachments, writeAttachments, type Attachment, type AttachmentStore } from './attachments';
 
 /** Tamanho máximo do pedido (o link inteiro vai pela linha de comando do `open`). */
@@ -162,7 +163,10 @@ export function createCliRunner(bin: string, timeoutMs = CLI_TIMEOUT_MS): CliRun
       trustFolder(req.folder);
       const runAs = runAsOptions(process.env);
       const env = { ...(req.configDir ? { ...runAs.env, CLAUDE_CONFIG_DIR: req.configDir } : runAs.env), ...req.extraEnv };
-      const child = execFile(bin, cliArgs(req), { cwd: req.folder, timeout: timeoutMs, windowsHide: true, encoding: 'utf8', ...runAs, env }, (err, out, stderr) => {
+      // Lançador do npm/bun no Windows: roda o programa de verdade; .cmd desconhecido, pelo cmd.exe, escapado.
+      const run = claudeLaunch(bin, cliArgs(req));
+      const opts = { cwd: req.folder, timeout: timeoutMs, windowsHide: true, windowsVerbatimArguments: run.verbatim, encoding: 'utf8', ...runAs, env } as const;
+      const child = execFile(run.file, run.args, opts, (err, out, stderr) => {
         const id = /backgrounded\s*·\s*([\w-]+)/.exec(out ?? '')?.[1];
         if (!err && id) return ok({ ok: true, id });
         const line = [stderr, out, err?.message].map((t) => (t ?? '').split('\n').map((l) => l.trim()).find(Boolean)).find(Boolean);
