@@ -907,10 +907,14 @@ export class TerminalPanel implements UiComponent, TerminalControl {
 
   /** Quando o limite de uso volta, se a conversa termina na linha "You've hit your ... limit · resets ..." (sem fala depois). */
   private logLimit(): number | undefined {
+    // Aviso de limite de antes do processo atual não vale: a conversa pode ter ido para outra conta (Continuar na <conta>)
+    // ou ter sido retomada; se a conta de agora também estiver sem limite, o Claude Code escreve um aviso novo.
+    const since = this.session ? 0 : (this.ctx.agent(this.id ?? '')?.startedAt ?? 0);
     const items = [...this.log.values()];
     for (let i = items.length - 1; i >= 0; i--) {
       const it = items[i]!;
       if (it.type !== 'entry' || it.entry.kind !== 'system') return undefined;
+      if (it.entry.at < since) return undefined;
       const t = limitFromText(it.entry.text, it.entry.at);
       if (t) return t;
     }
