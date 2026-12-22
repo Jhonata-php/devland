@@ -38,6 +38,14 @@ export interface PtyProcess {
   write(data: string): void;
   resize(cols: number, rows: number): void;
   kill(): void;
+  /** O terminal vive noutro processo (host-client.ts): encerrar o servidor não o encerra. */
+  readonly persistent?: boolean;
+  /** Com `persistent`: o PID só existe depois que o processo de lá abre; rejeita se não abrir. */
+  readonly ready?: Promise<void>;
+  /** Guarda os dados do terminal no hospedeiro, para o próximo servidor. */
+  meta?(info: PtyInfo): void;
+  /** Tira o terminal encerrado do hospedeiro. */
+  forget?(): void;
 }
 
 /** `args` em texto: linha de comando já escapada, repassada como está (só no Windows, como no node-pty). */
@@ -259,6 +267,60 @@ export class PtyManager {
     return this.opts.spawn ? { enabled: true } : { enabled: false, reason: this.opts.disabledReason ?? tr('indisponível') };
   }
 
+  /** Terminais que ficaram vivos no hospedeiro enquanto o servidor estava fora: voltam com a mesma tela. */
+  restore(terms: { proc: PtyProcess; cols: number; rows: number; meta?: unknown; screen: string; exitCode?: number }[]): number {
+    let count = 0;
+    for (const t of terms) {
+      const info = t.meta as PtyInfo | undefined;
+      if (!info?.id || !info.account) {
+        t.proc.kill();
+        continue;
+      }
+      // pid 0: o servidor caiu antes de saber o PID. Com um intermediário (adopt), o PID guardado é o do Claude Code.
+      const restored: PtyInfo = info.pid ? { ...info } : { ...info, pid: t.proc.pid, agentId: `${info.account}:${t.proc.pid}` };
+      const screen = this.createScreen(t.cols, t.rows);
+      screen.write(t.screen);
+      this.seq = Math.max(this.seq, Number(/^p(\d+)-/.exec(info.id)?.[1] ?? 0));
+      if (t.exitCode !== undefined) {
+        restored.exitCode = t.exitCode;
+        restored.exitedAt ??= this.now();
+      }
+      const pty: Pty = { info: restored, proc: t.proc, screen, clients: new Set(), pending: new Map() };
+      this.ptys.set(info.id, pty);
+      this.wire(pty);
+      count++;
+    }
+    if (count) this.opts.onChange();
+    return count;
+  }
+
+  /** Um terminal daqui, vivo, já está com esta conversa? (A retomada ao subir não pode abrir uma segunda.) */
+  holds(accountId: string, sessionId: string): boolean {
+    const dir = this.opts.accounts().find((a) => a.id === accountId)?.dir;
+    return [...this.ptys.values()].some((t) => {
+      if (t.info.account !== accountId || t.info.exitedAt !== undefined) return false;
+      if (t.info.resumed === sessionId) return true;
+      try {
+        return !!dir && (this.readSession(dir, t.info.pid) as { sessionId?: unknown }).sessionId === sessionId;
+      } catch {
+        return false;
+      }
+    });
+  }
+
+  /** Os dados do terminal depois de o processo abrir de verdade (com o PID); falha se ele não abriu. */
+  async settled(id: string): Promise<PtyInfo> {
+    const pty = this.get(id);
+    try {
+      await pty.proc.ready;
+    } catch (err) {
+      this.drop(id);
+      this.opts.onChange();
+      throw new PtyError(500, tr('não consegui abrir o {0}: {1}', ['Claude Code', errMsg(err)]));
+    }
+    return { ...pty.info };
+  }
+
   list(): PtyInfo[] {
     const now = this.now();
     for (const [id, t] of this.ptys) {
@@ -370,7 +432,7 @@ export class PtyManager {
     // Sem isso a sessão retomada para na pergunta "você confia nesta pasta?" da conta nova e não continua.
     if (!copyTrust(claudeConfigFile(from.dir, from.isDefault), claudeConfigFile(to.dir, to.isDefault), agent.cwd)) log.warn(tr('A {0} ainda não confia na pasta {1}: o Claude Code vai perguntar antes de continuar.', [to.id, agent.cwd]));
     if (!keepOrigin) await this.stop(agentId);
-    const info = this.spawn(plan, { resume: agent.sessionId, ...(keepOrigin ? {} : { from: agentId }), ...(prompt ? { prompt } : {}) });
+    const info = await this.settled(this.spawn(plan, { resume: agent.sessionId, ...(keepOrigin ? {} : { from: agentId }), ...(prompt ? { prompt } : {}) }).id);
     log.info(tr('Agente {0} passou da conta {1} para a {2} (sessão {3}).', [agentId, from.id, to.id, agent.sessionId]));
     return info;
   }
@@ -446,7 +508,7 @@ export class PtyManager {
       // Sessão que ainda não recebeu nenhuma mensagem: não há o que retomar (nada se perde abrindo uma nova).
       const resume = this.hasConversation(plan.account.dir, agent.sessionId) ? agent.sessionId : undefined;
       if (!resume) log.info(tr('Agente {0} ainda não tinha conversa: abrindo uma sessão nova na mesma pasta.', [agentId]));
-      info = this.spawn(plan, { resume, from: agentId, prompt });
+      info = await this.settled(this.spawn(plan, { resume, from: agentId, prompt }).id);
     } catch (err) {
       // A sessão de lá já foi encerrada: dizer como continuar a conversa.
       throw new PtyError(500, tr('a sessão foi encerrada no outro terminal, mas não abriu aqui ({0}); para continuar: claude --resume {1}', [errMsg(err), agent.sessionId]));
@@ -519,7 +581,8 @@ export class PtyManager {
       for (const c of t.clients) c.end();
       for (const c of t.pending.keys()) c.end();
       t.screen.dispose();
-      if (t.info.exitedAt === undefined) {
+      // No hospedeiro os agentes seguem trabalhando; o próximo servidor os recebe de volta (restore).
+      if (t.info.exitedAt === undefined && !t.proc.persistent) {
         try {
           t.proc.kill();
         } catch {
@@ -576,27 +639,34 @@ export class PtyManager {
     } catch (err) {
       throw new PtyError(500, tr('não consegui abrir o {0}: {1}', [p.codex ? 'Codex' : 'Claude Code', errMsg(err)]));
     }
-    const id = `p${++this.seq}-${proc.pid}`;
+    const id = `p${++this.seq}-${proc.pid || this.now().toString(36)}`;
     const info: PtyInfo = { id, pid: proc.pid, cwd, account: account.id, agentId: `${account.id}:${proc.pid}`, startedAt: this.now() };
     if (p.resume) info.resumed = p.resume;
     if (p.from) info.fromAgent = p.from;
     const pty: Pty = { info, proc, screen: this.createScreen(cols, rows), clients: new Set(), pending: new Map() };
     this.ptys.set(id, pty);
-    proc.onData((data) => {
-      pty.screen.write(data);
-      for (const queue of pty.pending.values()) queue.push(data);
-      this.broadcast(pty, 'data', data);
-    });
-    proc.onExit(({ exitCode }) => {
-      pty.info.exitedAt = this.now();
-      pty.info.exitCode = exitCode;
-      this.broadcast(pty, 'exit', { code: exitCode });
-      this.opts.onChange();
-    });
+    this.wire(pty);
+    proc.meta?.(info);
     log.info(p.resume ? tr('Terminal {0} aberto em {1} (conta {2}, retomando {3}).', [id, cwd, account.id, p.resume]) : tr('Terminal {0} aberto em {1} (conta {2}).', [id, cwd, account.id]));
     this.opts.onChange();
     void this.adopt(pty, account);
     return { ...info };
+  }
+
+  /** Liga a saída e o fim do processo ao terminal. */
+  private wire(pty: Pty): void {
+    pty.proc.onData((data) => {
+      pty.screen.write(data);
+      for (const queue of pty.pending.values()) queue.push(data);
+      this.broadcast(pty, 'data', data);
+    });
+    pty.proc.onExit(({ exitCode }) => {
+      pty.info.exitedAt ??= this.now();
+      pty.info.exitCode = exitCode;
+      pty.proc.meta?.(pty.info);
+      this.broadcast(pty, 'exit', { code: exitCode });
+      this.opts.onChange();
+    });
   }
 
   /**
@@ -605,9 +675,20 @@ export class PtyManager {
    * Aí o terminal passa a ser do primeiro PID novo no registro que descenda do processo aberto.
    */
   private async adopt(pty: Pty, account: PtyAccount): Promise<void> {
-    const own = pty.proc.pid;
     // Antes do primeiro await: os registros que já existiam não são deste terminal.
     const known = new Set(this.sessionPids(account.dir));
+    if (pty.proc.ready) {
+      try {
+        await pty.proc.ready;
+      } catch {
+        return;
+      }
+      pty.info.pid = pty.proc.pid;
+      pty.info.agentId = `${account.id}:${pty.proc.pid}`;
+      pty.proc.meta?.(pty.info);
+      this.opts.onChange();
+    }
+    const own = pty.proc.pid;
     for (let i = 0; i < ADOPT_TRIES && pty.info.exitedAt === undefined; i++) {
       await this.sleep(ADOPT_EVERY_MS);
       const pids = this.sessionPids(account.dir);
@@ -620,6 +701,7 @@ export class PtyManager {
       if (child === undefined || pty.info.exitedAt !== undefined) continue;
       pty.info.pid = child;
       pty.info.agentId = `${account.id}:${child}`;
+      pty.proc.meta?.(pty.info);
       log.info(tr('Terminal {0}: o Claude Code é o processo {1} (aberto por um intermediário).', [pty.info.id, child]));
       this.opts.onChange();
       return;
@@ -714,6 +796,7 @@ export class PtyManager {
     for (const c of t.clients) c.end();
     for (const c of t.pending.keys()) c.end();
     t.screen.dispose();
+    t.proc.forget?.();
     this.ptys.delete(id);
   }
 

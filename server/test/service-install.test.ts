@@ -44,6 +44,7 @@ describe('service-install.ts: buildUnit', () => {
         'Environment="PATH=/usr/local/bin:/usr/bin"',
         'ExecStart="/usr/bin/node" "/home/ana/habblaud/dist/server/index.js"',
         'Restart=on-failure',
+        'KillMode=process',
         'RestartSec=5',
         '',
         '[Install]',

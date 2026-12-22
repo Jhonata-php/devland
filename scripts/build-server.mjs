@@ -4,8 +4,9 @@ import { build } from 'esbuild';
 import { writeBuildInfo } from './build-info.mjs';
 
 await build({
-  entryPoints: ['server/index.ts'],
-  outfile: 'dist/server/index.js',
+  // pty-host.js: o processo que segura os terminais enquanto o servidor reinicia (server/pty/host.ts).
+  entryPoints: { index: 'server/index.ts', 'pty-host': 'server/pty/host-main.ts' },
+  outdir: 'dist/server',
   bundle: true,
   platform: 'node',
   target: 'node20',

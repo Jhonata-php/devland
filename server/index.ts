@@ -84,6 +84,7 @@ import { dueSchedules, ScheduleStore } from './schedule/schedules';
 import { PluginStore } from './plugins/store';
 import { locateTranscript } from './sources/transcript-locate';
 import { killOrphanResumes } from './pty/orphans';
+import { connectPtyHost, type HostClient } from './pty/host-client';
 import { clearStaleSessions } from './accounts/stale-sessions';
 import { DevRunner } from './preview/devrun';
 import { withPreviewHint } from './messages/preview-hint';
@@ -639,9 +640,20 @@ else {
     if (screen.reason) log.warn(tr('Terminal interativo sem a tela completa ({0}): ao reconectar, modos como a colagem entre colchetes podem se perder.', [screen.reason]));
   }
 }
+// Os terminais ficam num processo à parte (pty/host.ts), que sobrevive ao reinício do servidor: os agentes continuam
+// trabalhando e voltam com a mesma tela. DEVLAND_PTY_HOST=0 desliga; no Windows ainda ficam dentro do servidor.
+let ptyHost: HostClient | undefined;
+const hostFlag = process.env.DEVLAND_PTY_HOST?.trim();
+if (spawnPty && process.platform !== 'win32' && !(hostFlag && !isTruthy(hostFlag))) {
+  try {
+    ptyHost = await connectPtyHost({ path: join(config.dataDir, 'pty.sock') });
+  } catch (err) {
+    log.warn(tr('Os terminais ficam dentro do servidor e param se ele reiniciar ({0}).', [errMsg(err)]));
+  }
+}
 const ptys = spawnPty
   ? new PtyManager({
-      spawn: spawnPty,
+      spawn: ptyHost?.spawn ?? spawnPty,
       claudeBin: claudeBin ?? 'claude',
       codexBin: config.codex ? findExecutable('codex', process.env) : undefined,
       codexAccounts: () => accounts.entriesOf('codex').map((a) => ({ id: a.id, dir: a.dir, isDefault: false })),
@@ -659,6 +671,8 @@ const ptys = spawnPty
     })
   : undefined;
 late.ptys = ptys;
+const restoredPtys = ptys && ptyHost ? ptys.restore(ptyHost.restored) : 0;
+if (restoredPtys) log.info(tr('{0} terminal(is) seguiram rodando durante o reinício.', [restoredPtys]));
 late.ptyOff = ptyOff;
 // Troca automática de conta: agente cuja conta estourou o limite vai sozinho para a conta do Claude com mais folga (o mesmo
 // caminho do botão "Continuar na <conta>"). Precisa do terminal interativo; DEVLAND_AUTO_SWITCH=0 desliga.
@@ -1080,7 +1094,7 @@ if (cloud && agentUser && ptys) {
         const a = { ...saved, cwd: transcriptCwd(transcriptOf(saved.sessionId)) ?? saved.cwd };
         // Órfão encerrado acima: volta aqui, uma vez. Fora isso, quem já está no escritório ou foi gravado há pouco
         // (viva em outro lugar, ex.: o serviço de segundo plano do Claude) não é retomada por cima.
-        if (a.cwd === WORKSPACE) continue;
+        if (a.cwd === WORKSPACE || ptys.holds(a.account, a.sessionId)) continue;
         if (!orphans.has(a.sessionId) && (present.has(a.sessionId) || recentlyWritten(a.sessionId))) continue;
         try {
           ptys.resume(a);
@@ -1142,7 +1156,7 @@ if (!cloud && ptys && !(process.env.DEVLAND_RESUME_ON_START?.trim() && !isTruthy
       // A mesma conversa aberta noutra conta (ex.: o app do Claude reabriu na conta antiga) não conta: compara conta e sessão.
       const present = new Set(hub.current().agents.filter((a) => a.status !== 'offline' && a.status !== 'done').map((a) => `${a.account}:${a.sessionId}`));
       for (const a of wasOpen) {
-        if (present.has(`${a.account}:${a.sessionId}`)) continue;
+        if (present.has(`${a.account}:${a.sessionId}`) || ptys.holds(a.account, a.sessionId)) continue;
         try {
           ptys.resume(a);
           log.info(tr('Retomando a conversa {0} em {1}.', [a.sessionId, a.cwd]));
@@ -1180,6 +1194,7 @@ function shutdown(signal: string): void {
   permissions?.stop();
   messages?.stop();
   ptys?.stopAll();
+  ptyHost?.close();
   updates.stop();
   worldViewer?.stop();
   worldUplink?.stop();
@@ -1187,8 +1202,10 @@ function shutdown(signal: string): void {
   names.flush();
   void closeVite?.();
   remoteListener?.close();
-  server.close(() => process.exit(0));
-  setTimeout(() => process.exit(0), 1_500).unref();
+  // Atualização no Cloud: 75 pede ao entrypoint para subir só o servidor de novo, sem reiniciar o container.
+  const code = signal === 'update' && process.env.DEVLAND_SUPERVISED === '1' ? 75 : 0;
+  server.close(() => process.exit(code));
+  setTimeout(() => process.exit(code), 1_500).unref();
 }
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));

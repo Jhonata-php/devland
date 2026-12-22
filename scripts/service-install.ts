@@ -73,6 +73,8 @@ export function buildUnit(o: UnitOptions): string {
     ...env,
     `ExecStart=${exec}`,
     'Restart=on-failure',
+    // Só o servidor é encerrado no restart: o processo dos terminais (server/pty/host.ts) e os agentes seguem.
+    'KillMode=process',
     'RestartSec=5',
     '',
     '[Install]',

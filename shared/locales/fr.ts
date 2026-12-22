@@ -4937,5 +4937,12 @@ export const FR: Readonly<Record<string, string>> = {
   "Chave do hook do Codex: monta {0} em {1}, somente leitura.": "Clé du hook Codex : monte {0} sur {1}, en lecture seule.",
   "Chave do hook do Codex com modo 0640: o usuário do container (uid {0}) é outro e a lê pelo grupo {1}.": "Clé du hook Codex en mode 0640 : l'utilisateur du conteneur (uid {0}) est un autre et la lit via le groupe {1}.",
   "  Codex {0} ({1}): {2}{3}": "  Codex {0} ({1}) : {2}{3}",
-
+  "Os terminais ficam dentro do servidor e param se ele reiniciar ({0}).": "Les terminaux restent dans le serveur et s'arrêtent s'il redémarre ({0}).",
+  "{0} terminal(is) seguiram rodando durante o reinício.": "{0} terminal(aux) ont continué pendant le redémarrage.",
+  "o caminho do socket é longo demais: {0}": "le chemin du socket est trop long : {0}",
+  "não consegui falar com o processo dos terminais": "impossible de joindre le processus des terminaux",
+  "outro DevLand já está usando o processo dos terminais": "un autre DevLand utilise déjà le processus des terminaux",
+  "o processo dos terminais não respondeu": "le processus des terminaux n'a pas répondu",
+  "Nenhum terminal rodando fora do DevLand.": "Aucun terminal en cours en dehors de DevLand.",
+  "Agentes do terminal encerrados.": "Agents du terminal arrêtés.",
 };

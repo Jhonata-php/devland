@@ -92,17 +92,17 @@ export function createPtyRoutes(
       if (method === 'GET') return sendJson(res, 200, { status: ptys.status(), ptys: ptys.list() });
       if (method !== 'POST') return notAllowed(res, 'GET, POST');
       const body = (await readJson(req)) as Record<string, unknown>;
-      return sendJson(res, 201, ptys.create({ cwd: body?.cwd, account: body?.account, cols: body?.cols, rows: body?.rows, model: body?.model }));
+      return sendJson(res, 201, await ptys.settled(ptys.create({ cwd: body?.cwd, account: body?.account, cols: body?.cols, rows: body?.rows, model: body?.model }).id));
     }
     if (rawId === 'resume') {
       if (method !== 'POST') return notAllowed(res, 'POST');
       const body = (await readJson(req)) as Record<string, unknown>;
-      return sendJson(res, 201, ptys.resumeClosed({ account: body?.account, sessionId: body?.sessionId }));
+      return sendJson(res, 201, await ptys.settled(ptys.resumeClosed({ account: body?.account, sessionId: body?.sessionId }).id));
     }
     if (rawId === 'codex') {
       if (method !== 'POST') return notAllowed(res, 'POST');
       const body = (await readJson(req)) as Record<string, unknown>;
-      return sendJson(res, 201, ptys.createCodex({ cwd: body?.cwd, account: body?.account, prompt: body?.prompt, cols: body?.cols, rows: body?.rows }));
+      return sendJson(res, 201, await ptys.settled(ptys.createCodex({ cwd: body?.cwd, account: body?.account, prompt: body?.prompt, cols: body?.cols, rows: body?.rows }).id));
     }
     const id = decode(rawId);
     if (act === 'stream') {

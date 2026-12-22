@@ -4920,5 +4920,12 @@ export const ES: Readonly<Record<string, string>> = {
   "Chave do hook do Codex: monta {0} em {1}, somente leitura.": "Clave del hook de Codex: monta {0} en {1}, solo lectura.",
   "Chave do hook do Codex com modo 0640: o usuário do container (uid {0}) é outro e a lê pelo grupo {1}.": "Clave del hook de Codex con modo 0640: el usuario del contenedor (uid {0}) es otro y la lee por el grupo {1}.",
   "  Codex {0} ({1}): {2}{3}": "  Codex {0} ({1}): {2}{3}",
-
+  "Os terminais ficam dentro do servidor e param se ele reiniciar ({0}).": "Los terminales quedan dentro del servidor y se detienen si se reinicia ({0}).",
+  "{0} terminal(is) seguiram rodando durante o reinício.": "{0} terminal(es) siguieron en marcha durante el reinicio.",
+  "o caminho do socket é longo demais: {0}": "la ruta del socket es demasiado larga: {0}",
+  "não consegui falar com o processo dos terminais": "no pude comunicarme con el proceso de los terminales",
+  "outro DevLand já está usando o processo dos terminais": "otro DevLand ya está usando el proceso de los terminales",
+  "o processo dos terminais não respondeu": "el proceso de los terminales no respondió",
+  "Nenhum terminal rodando fora do DevLand.": "No hay terminales en marcha fuera de DevLand.",
+  "Agentes do terminal encerrados.": "Agentes del terminal detenidos.",
 };
