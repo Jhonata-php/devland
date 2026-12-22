@@ -188,9 +188,9 @@ describe('máquina no container (Cloud)', () => {
   it('agentes rodam como o usuário dev quando configurado', async () => {
     const { agentRunAs, runAsOptions } = await import('../spawn/runas');
     expect(agentRunAs({})).toBeUndefined();
-    const runAs = agentRunAs({ DEVLAND_AGENT_UID: '1001', DEVLAND_AGENT_GID: '1001', DEVLAND_AGENT_USER: 'dev', DEVLAND_AGENT_HOME: '/home/dev' });
+    const runAs = agentRunAs({ DEVLAND_AGENT_UID: '4242', DEVLAND_AGENT_GID: '4242', DEVLAND_AGENT_USER: 'dev', DEVLAND_AGENT_HOME: '/home/dev' });
     const o = runAsOptions({ PATH: '/bin', HOME: '/root' }, runAs);
-    expect(o).toMatchObject({ uid: 1001, gid: 1001, env: { PATH: '/bin', HOME: '/home/dev', USER: 'dev' } });
+    expect(o).toMatchObject({ uid: 4242, gid: 4242, env: { PATH: '/bin', HOME: '/home/dev', USER: 'dev' } });
     expect(runAsOptions({ HOME: '/root' }, undefined)).toEqual({ env: { HOME: '/root' } });
   });
 });
