@@ -69,6 +69,17 @@ export const AUTH_STYLE = `<style>
   @keyframes shake { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
   @keyframes pulse { 50% { opacity: .3; } }
   @keyframes float { 50% { transform: translateY(-6px); } }
+  /* Celular: marca e formulário juntos no meio da tela (com o teclado aberto a página rola) e alvos maiores. */
+  @media (max-width: 599px) {
+    .side { justify-content: center; }
+    .logo { justify-content: center; }
+    .form { flex: none; padding: 28px 0; }
+    h1, .sub { text-align: center; }
+    .field { height: 52px; }
+    .btn { height: 52px; font-size: 16px; }
+    .check { min-height: 44px; margin-bottom: 10px; }
+    .foot { justify-content: center; }
+  }
   @media (min-width: 960px) {
     .shell { grid-template-columns: minmax(440px, 1fr) minmax(0, 1.15fr); }
     .side { padding: 32px 48px; }

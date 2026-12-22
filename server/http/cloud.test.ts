@@ -1,4 +1,5 @@
 import http from 'node:http';
+import { base32Decode, hotp } from '../cloud/totp';
 import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -68,7 +69,7 @@ describe('DevLand Cloud', () => {
   it('esqueci a senha: link por e-mail troca a senha uma vez só; resposta igual para e-mail que não existe', async () => {
     const sent: Mail[] = [];
     const { call } = await setup(undefined, { send: async (m) => void sent.push(m) });
-    await call('/api/cloud/setup', { body: { code: 'AAAA-BBBB-CCCC', name: 'ana', email: 'ana@exemplo.com', password: 'senha-bem-longa' } });
+    await call('/api/cloud/setup', { body: { code: 'AAAA-BBBB-CCCC', name: 'ana', email: 'ana@exemplo.com', password: 'senha-bem-longa' }, headers: { 'X-Forwarded-Proto': 'https' } });
     expect((await call('/login')).text).toContain('/esqueci');
     expect((await call('/esqueci')).text).toContain('/api/cloud/forgot');
     const nobody = await call('/api/cloud/forgot', { body: { login: 'ninguem@exemplo.com' } });
@@ -92,7 +93,7 @@ describe('DevLand Cloud', () => {
     expect((await call(path!)).text).toContain('Link inválido');
   });
 
-  it('convite: o link vai só por e-mail para a pessoa (nome e e-mail já preenchidos); sem SMTP ou com falha no envio não fica convite solto', async () => {
+  it('convite: o link vai só por e-mail para a pessoa (nome e e-mail já preenchidos); sem SMTP o admin recebe o link; com falha no envio não fica convite solto', async () => {
     const sent: Mail[] = [];
     const ok = await setup(undefined, { send: async (m) => void sent.push(m) });
     const admin = (await ok.call('/api/cloud/setup', { body: { code: 'AAAA-BBBB-CCCC', name: 'ana', email: 'ana@exemplo.com', password: 'senha-bem-longa' } })).cookie;
@@ -109,7 +110,9 @@ describe('DevLand Cloud', () => {
 
     const none = await setup();
     const adm2 = (await none.call('/api/cloud/setup', { body: { code: 'AAAA-BBBB-CCCC', name: 'ana', email: 'ana@exemplo.com', password: 'senha-bem-longa' } })).cookie;
-    expect((await none.call('/api/cloud/invites', { body: { role: 'user', allow: [], email: 'x@exemplo.com' }, cookie: adm2 })).status).toBe(400);
+    const manual = await none.call('/api/cloud/invites', { body: { role: 'user', allow: [], email: 'x@exemplo.com' }, cookie: adm2 });
+    expect(manual.status).toBe(200);
+    expect(manual.text).toContain('/convite/');
 
     const bad = await setup(undefined, { send: async () => { throw new Error('SMTP 535'); } });
     const adm3 = (await bad.call('/api/cloud/setup', { body: { code: 'AAAA-BBBB-CCCC', name: 'ana', email: 'ana@exemplo.com', password: 'senha-bem-longa' } })).cookie;
@@ -204,4 +207,25 @@ describe('código de instalação vindo do Velix', () => {
     const cloud = createCloud({ store, sessions, secure: () => false, setupCode: 'aB3_xY-9kLmN' });
     expect(cloud.setupCode()).toBe('aB3_xY-9kLmN');
   });
+
+  it('senha atual para trocar e-mail e 2 etapas; redefinir a senha não pula o código; convite cai com quem criou', async () => {
+    const { call, store } = await setup();
+    const admin = (await call('/api/cloud/setup', { body: { code: 'AAAA-BBBB-CCCC', name: 'ana', email: 'ana@exemplo.com', password: 'senha-bem-longa' } })).cookie;
+    expect((await call('/api/cloud/email', { body: { email: 'eve@exemplo.com' }, cookie: admin })).status).toBe(403);
+    expect((await call('/api/cloud/totp/start', { method: 'POST', cookie: admin })).status).toBe(403);
+    expect((await call('/api/cloud/email', { body: { email: 'ana2@exemplo.com', password: 'senha-bem-longa' }, cookie: admin })).status).toBe(200);
+
+    const ana = store.list()[0];
+    const secret = store.startTotp(ana.id).secret;
+    store.enableTotp(ana.id, hotp(base32Decode(secret), Math.floor(Date.now() / 30_000)));
+    const reset = await call('/api/cloud/reset', { body: { token: store.createReset(ana.id).token, password: 'senha-nova-bem-longa' } });
+    expect(reset.status).toBe(200);
+    expect(reset.cookie).toBeUndefined();
+
+    const other = await store.create('bia', 'senha-bem-longa', 'admin', [], 'bia@exemplo.com');
+    const { token } = store.createInvite('admin', [], other.id, 'x@exemplo.com');
+    store.remove(other.id);
+    expect(store.inviteValid(token)).toBe(false);
+  });
+
 });

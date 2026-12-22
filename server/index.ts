@@ -84,7 +84,7 @@ import { dueSchedules, ScheduleStore } from './schedule/schedules';
 import { PluginStore } from './plugins/store';
 import { locateTranscript } from './sources/transcript-locate';
 import { killOrphanResumes } from './pty/orphans';
-import { connectPtyHost, type HostClient } from './pty/host-client';
+import { connectPtyHost, ptyHostAlive, type HostClient } from './pty/host-client';
 import { clearStaleSessions } from './accounts/stale-sessions';
 import { DevRunner } from './preview/devrun';
 import { withPreviewHint } from './messages/preview-hint';
@@ -195,7 +195,8 @@ const world = config.world.enabled
   : undefined;
 // Cloud: o container acabou de subir, nenhum Claude da rodada anterior está vivo; os registros de sessão velhos (PIDs
 // reaproveitados) faziam o mesmo agente aparecer 2, 3 vezes. Sai antes de alguém ler a pasta (accounts/stale-sessions.ts).
-if (config.remote?.cloud) {
+// Com o hospedeiro dos terminais no ar foi só o servidor que reiniciou: os Claude seguem vivos e os registros deles ficam.
+if (config.remote?.cloud && !(await ptyHostAlive(join(config.dataDir, 'pty.sock')))) {
   const n = clearStaleSessions(config.claudeDirs, Date.now() - 2_000);
   if (n) log.info(tr('Apaguei {0} registro(s) de sessão da rodada anterior (evita agentes duplicados).', [n]));
 }
@@ -305,7 +306,7 @@ const viaHttps = (req: http.IncomingMessage) => req.headers['x-forwarded-proto']
 // com a chave que o admin vê em Contas). Precisa dos agentes externos ligados.
 const linkToken = cloudStore && external ? new LinkToken(config.dataDir, process.env.DEVLAND_LINK_TOKEN) : undefined;
 const linkReceiver = linkToken && external ? createLinkReceiver({ token: () => linkToken.get(), live: external }) : undefined;
-const cloud = cloudStore && remoteSessions ? createCloud({
+const cloud = cloudStore && remoteSessions ? createCloud({ publicUrl: /^https?:\/\/[^\s/]+\/?$/.test(process.env.DEVLAND_PUBLIC_URL ?? '') ? process.env.DEVLAND_PUBLIC_URL!.replace(/\/$/, '') : undefined,
       store: cloudStore,
       sessions: remoteSessions,
       secure: viaHttps,

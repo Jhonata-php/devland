@@ -162,6 +162,9 @@
 .dash-invite input, .dash-invite select { height: 38px; padding: 0 12px; border: 1px solid var(--d-line2); border-radius: 9px; background: var(--d-bg); color: var(--d-txt); font: inherit; outline: none; min-width: 0; }
 .dash-invite input:focus, .dash-invite select:focus { border-color: rgba(74, 222, 128, 0.6); box-shadow: 0 0 0 3px rgba(74, 222, 128, 0.15); }
 .dash-invite .dash-btn { height: 38px; }
+.dash-invite-link { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.dash-invite-link p { flex: 1 0 100%; margin: 0; }
+.dash-invite-link input { flex: 1; min-width: 0; height: 38px; padding: 0 12px; border: 1px solid var(--d-line2); border-radius: 9px; background: var(--d-bg); color: var(--d-txt); font: inherit; }
 .dash-form-msg { grid-column: 1 / -1; margin: 0; min-height: 0; font-size: 13px; color: var(--d-bad); }
 .dash-form-msg:empty { display: none; }
 .dash-form-msg.is-ok { color: var(--d-acc); }

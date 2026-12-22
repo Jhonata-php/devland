@@ -209,17 +209,33 @@ describe('LoginThrottle', () => {
     expect(t.retryAfter('a')).toBeGreaterThan(0);
   });
 
-  it('teto global: 60 erros de origens diferentes seguram todo mundo até a janela virar', () => {
+  it('teto global: passados 60 erros, quem já errou espera a janela; quem nunca errou ainda tenta (até 600)', () => {
     let now = 0;
     const t = new LoginThrottle(() => now);
     for (let i = 0; i < 60; i++) fail(t, `o${i}`);
-    expect(t.begin('limpa')).toBe(false);
-    const wait = t.retryAfter('limpa');
+    const wait = t.retryAfter('o0');
     expect(wait).toBeGreaterThan(0);
     expect(wait).toBeLessThanOrEqual(300);
-    now += 300_000;
     expect(t.begin('limpa')).toBe(true);
     t.end('limpa', false);
+    for (let i = 60; i < 599; i++) fail(t, `o${i}`);
+    expect(t.begin('outra')).toBe(false);
+    now += 300_000;
+    expect(t.begin('outra')).toBe(true);
+    t.end('outra', false);
+  });
+
+  it('acertar a própria conta não perdoa os erros nas outras', () => {
+    const t = new LoginThrottle(() => 0);
+    for (let i = 0; i < 4; i++) {
+      t.begin('x', 'vitima');
+      t.end('x', false, 'vitima');
+    }
+    t.begin('x', 'minha');
+    t.end('x', true, 'minha');
+    t.begin('x', 'vitima');
+    t.end('x', false, 'vitima');
+    expect(t.retryAfter('x')).toBeGreaterThan(0);
   });
 
   it('teto global: a 60ª tentativa que acerta devolve a contagem', () => {

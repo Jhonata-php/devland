@@ -66,6 +66,8 @@ interface FileData {
   users: User[];
   invites: Invite[];
   resets?: Reset[];
+  /** Endereço público visto num acesso do admin: é o dos links mandados a quem não está logado. */
+  origin?: string;
 }
 
 export class UserError extends Error {}
@@ -94,7 +96,7 @@ export class UserStore {
   ) {
     try {
       const raw = JSON.parse(readFileSync(file, 'utf8')) as Partial<FileData>;
-      this.data = { users: Array.isArray(raw.users) ? raw.users : [], invites: Array.isArray(raw.invites) ? raw.invites : [], resets: Array.isArray(raw.resets) ? raw.resets : [] };
+      this.data = { users: Array.isArray(raw.users) ? raw.users : [], invites: Array.isArray(raw.invites) ? raw.invites : [], resets: Array.isArray(raw.resets) ? raw.resets : [], ...(typeof raw.origin === 'string' ? { origin: raw.origin } : {}) };
     } catch {
       // sem arquivo: instalação nova
     }
@@ -148,7 +150,22 @@ export class UserStore {
     return ok && user ? user : undefined;
   }
 
-  /** Define (ou troca) o e-mail de entrada de um usuário. */
+  get origin(): string | undefined {
+    return this.data.origin;
+  }
+
+  setOrigin(origin: string): void {
+    if (this.data.origin === origin) return;
+    this.data.origin = origin;
+    this.save();
+  }
+
+  /** A senha é a desta pessoa? (Pedida antes de trocar o e-mail ou a verificação em duas etapas.) */
+  async checkPassword(id: string, password: string): Promise<boolean> {
+    const hash = parsePasswordHash(this.get(id)?.passwordHash ?? '');
+    return !!hash && (await verifyPassword(password, hash));
+  }
+
   /** Começa a ativar a verificação em duas etapas: segredo novo, ainda desligado até confirmar com um código. */
   startTotp(id: string): { secret: string; uri: string } {
     const user = this.get(id);
@@ -230,6 +247,8 @@ export class UserStore {
       user.role = patch.role;
     }
     user.allow = user.role === 'admin' ? [...FEATURES] : cleanAllow(patch.allow ?? user.allow);
+    // Deixou de ser admin: os convites que criou não valem mais.
+    if (user.role !== 'admin') this.data.invites = this.data.invites.filter((i) => i.createdBy !== id);
     this.save();
     return user;
   }
@@ -239,6 +258,7 @@ export class UserStore {
     if (!user) throw new UserError(tr('Usuário não encontrado.'));
     if (user.role === 'admin' && this.admins() === 1) throw new UserError(tr('A instalação precisa de pelo menos um admin.'));
     this.data.users = this.data.users.filter((u) => u.id !== id);
+    this.data.invites = this.data.invites.filter((i) => i.createdBy !== id);
     this.save();
   }
 

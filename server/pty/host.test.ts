@@ -1,9 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { PtyInfo } from '../../shared/types';
-import { startPtyHost, type PtyHost } from './host';
+import { HOST_PROTOCOL, onLines, startPtyHost, type PtyHost } from './host';
 import { connectPtyHost, type HostClient } from './host-client';
 import { PtyManager, rawScreen, type PtyProcess, type SpawnPty } from './manager';
 
@@ -115,6 +116,46 @@ describe.skipIf(process.platform === 'win32')('hospedeiro dos terminais', () => 
     expect(after.list()).toEqual([info]);
     expect(after.holds('c', 'sessao-123')).toBe(true);
     expect(after.holds('c', 'outra-sessao')).toBe(false);
+  });
+
+  /** Hospedeiro de mentira: responde cada mensagem com o que o teste mandar. */
+  const rawHost = async (reply: (msg: { t: string; key?: string }, say: (...m: object[]) => void, drop: () => void) => void) => {
+    dir = mkdtempSync(join(tmpdir(), 'dl-'));
+    const path = join(dir, 'p.sock');
+    const server = createServer((s) => onLines(s, (m) => reply(m as { t: string }, (...out) => s.write(out.map((o) => `${JSON.stringify(o)}\n`).join('')), () => s.destroy())));
+    await new Promise<void>((ok) => server.listen(path, ok));
+    server.unref();
+    return path;
+  };
+  const welcome = { t: 'welcome', v: HOST_PROTOCOL, terms: [{ key: 'k', pid: 7, cols: 80, rows: 24, screen: '' }] };
+
+  it('saída e fim que chegam junto do welcome não se perdem', async () => {
+    const path = await rawHost((m, say) => {
+      if (m.t === 'hello') say(welcome, { t: 'data', key: 'k', data: 'na fila' }, { t: 'exit', key: 'k', code: 3 });
+    });
+    const c = await connectPtyHost({ path, start: () => {} });
+    clients.push(c);
+    let data = '';
+    let code: number | undefined;
+    c.restored[0].proc.onData((d) => (data += d));
+    c.restored[0].proc.onExit((e) => (code = e.exitCode));
+    expect(data).toBe('na fila');
+    expect(code).toBe(3);
+  });
+
+  it('hospedeiro que cai antes de abrir o terminal rejeita quem espera', async () => {
+    const path = await rawHost((m, say, drop) => {
+      if (m.t === 'hello') say({ ...welcome, terms: [] });
+      if (m.t === 'spawn') drop();
+    });
+    const c = await connectPtyHost({ path, start: () => {} });
+    clients.push(c);
+    await expect(c.spawn('claude', [], opts).ready).rejects.toThrow();
+  });
+
+  it('hospedeiro mudo não trava a subida do servidor', async () => {
+    const path = await rawHost(() => {});
+    await expect(connectPtyHost({ path, start: () => {}, welcomeMs: 50 })).rejects.toThrow();
   });
 
   it('falha ao abrir chega como erro e fim do terminal', async () => {

@@ -362,6 +362,10 @@ const MAX_SOURCES = 1024;
 /** Teto global: tentativas erradas de todas as origens somadas, por janela fixa. */
 const GLOBAL_WINDOW_MS = 5 * 60_000;
 const GLOBAL_MAX_FAILURES = 60;
+/** Passado o teto global, quem nunca errou ainda tenta; acima deste, ninguém (chute trocando de endereço). */
+const GLOBAL_HARD_FAILURES = 600;
+/** Cloud: de quanto em quanto tempo as ligações abertas conferem se a pessoa ainda pode vê-las. */
+const RECHECK_MS = 2_000;
 /** Conferências de senha (scrypt) ao mesmo tempo, no total. */
 const MAX_PARALLEL = 4;
 
@@ -370,6 +374,8 @@ interface SourceState {
   blockedUntil: number;
   lastAt: number;
   busy: boolean;
+  /** Contas em que esta origem errou: acertar uma não perdoa as tentativas nas outras. */
+  accounts: Set<string>;
 }
 
 /**
@@ -399,19 +405,21 @@ export class LoginThrottle {
   retryAfter(source: string): number {
     const t = this.now();
     const s = this.live(source, t);
-    const globalWait = this.windowCount >= GLOBAL_MAX_FAILURES && t < this.windowEnd ? this.windowEnd - t : 0;
+    const cap = s && s.failures > 0 ? GLOBAL_MAX_FAILURES : GLOBAL_HARD_FAILURES;
+    const globalWait = this.windowCount >= cap && t < this.windowEnd ? this.windowEnd - t : 0;
     const wait = Math.max(s?.blockedUntil ? s.blockedUntil - t : 0, globalWait);
     return Math.max(s?.busy || this.active >= MAX_PARALLEL ? 1 : 0, Math.ceil(wait / 1000));
   }
 
   /** Começa uma tentativa de `source` (já contada como falha); false se o freio dela, o teto global ou as vagas não deixam. */
-  begin(source: string): boolean {
+  begin(source: string, account = ''): boolean {
     if (this.retryAfter(source) > 0) return false;
     const t = this.now();
     const s = this.live(source, t) ?? this.add(source, t);
     this.sources.delete(source); // reinsere: passa a ser a mais recente
     this.sources.set(source, s);
     s.busy = true;
+    if (s.accounts.size < 8) s.accounts.add(account);
     s.lastAt = t;
     s.failures++;
     if (s.failures >= FREE_FAILURES) s.blockedUntil = t + Math.min(MAX_WAIT_S, 2 ** (s.failures - FREE_FAILURES)) * 1000;
@@ -424,13 +432,16 @@ export class LoginThrottle {
     return true;
   }
 
-  /** Fim da tentativa começada em begin(): acertou, zera a origem e devolve a falha ao teto global; errou, a falha fica. */
-  end(source: string, ok: boolean): void {
+  /** Fim da tentativa começada em begin(): errou, a falha fica; acertou, devolve esta falha e, se a origem só errou nesta conta, zera a origem. */
+  end(source: string, ok: boolean, account = ''): void {
     this.active = Math.max(0, this.active - 1);
     const s = this.sources.get(source);
     if (s) s.busy = false;
     if (!ok) return;
-    this.sources.delete(source);
+    if (s && [...s.accounts].some((a) => a !== account)) {
+      s.failures = Math.max(0, s.failures - 1);
+      if (s.failures < FREE_FAILURES) s.blockedUntil = 0;
+    } else this.sources.delete(source);
     this.windowCount = Math.max(0, this.windowCount - 1);
   }
 
@@ -458,7 +469,7 @@ export class LoginThrottle {
       }
       this.sources.delete(victim ?? this.sources.keys().next().value!);
     }
-    return { failures: 0, blockedUntil: 0, lastAt: t, busy: false };
+    return { failures: 0, blockedUntil: 0, lastAt: t, busy: false, accounts: new Set() };
   }
 }
 
@@ -650,6 +661,8 @@ export interface CloudGate {
   /** Verificação em duas etapas: o usuário precisa do código do app (ou de reserva) depois da senha. */
   needsCode?(id: string): boolean;
   checkCode?(id: string, code: string): boolean;
+  /** Muda quando o que a pessoa pode ver muda (removida, senha, papel, permissões): as ligações abertas caem. */
+  stamp?(id: string): string | undefined;
   /** Rotas sem login (criar admin, aceitar convite); true quando já respondeu. */
   publicRoute(req: IncomingMessage, res: ServerResponse, url: URL): boolean;
 }
@@ -677,6 +690,23 @@ export interface RemoteGateDeps {
  * logout, 401, redirecionamento, CA) e false quando a requisição está autenticada — e então a marca como remota.
  */
 export function createRemoteGate(deps: RemoteGateDeps): (req: IncomingMessage, res: ServerResponse, url: URL) => boolean {
+  // Ligações que ficam abertas (escritório, conversa, terminal): a porta só confere o acesso na entrada, então quem foi
+  // removido ou perdeu permissão continuaria recebendo. A cada 2 s as que mudaram são cortadas.
+  const open = new Map<ServerResponse, () => boolean>();
+  let recheck: NodeJS.Timeout | undefined;
+  const watch = (res: ServerResponse, cookie: string | undefined, uid: string) => {
+    const stamp = deps.cloud!.stamp!;
+    const before = stamp(uid);
+    open.set(res, () => deps.sessions.userOf(cookie) === uid && stamp(uid) === before);
+    res.on('close', () => {
+      open.delete(res);
+      if (!open.size) recheck = void clearInterval(recheck);
+    });
+    recheck ??= setInterval(() => {
+      for (const [r, still] of open) if (!still()) r.destroy();
+    }, RECHECK_MS);
+    recheck.unref?.();
+  };
   const loginThrottle = deps.throttle ?? new LoginThrottle();
   const verify = deps.verify ?? verifyPassword;
   const trusted = deps.trustProxy ?? new Set<string>();
@@ -689,6 +719,7 @@ export function createRemoteGate(deps: RemoteGateDeps): (req: IncomingMessage, r
     const cookie = readCookie(req.headers.cookie, COOKIE);
     const uid = cloud ? deps.sessions.userOf(cookie) : undefined;
     const authed = cloud ? uid !== undefined : deps.sessions.verify(cookie);
+    if (cloud?.stamp && uid !== undefined && method === 'GET') watch(res, cookie, uid);
 
     // Cabeçalhos de endurecimento em toda resposta da porta (as respostas que definem os seus mantêm os deles).
     res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(), usb=()');
@@ -718,10 +749,9 @@ export function createRemoteGate(deps: RemoteGateDeps): (req: IncomingMessage, r
       // login de mais ninguém.
       let begun = false;
       let ok = false;
+      let account = '';
       readBody(req)
         .then(async (raw) => {
-          if (!throttle.begin(source)) return tooMany();
-          begun = true;
           let body: { user?: unknown; password?: unknown; code?: unknown; remember?: unknown } = {};
           try {
             body = JSON.parse(raw) as typeof body;
@@ -730,6 +760,9 @@ export function createRemoteGate(deps: RemoteGateDeps): (req: IncomingMessage, r
           }
           const user = typeof body.user === 'string' ? body.user : '';
           const password = typeof body.password === 'string' ? body.password : '';
+          account = user.trim().toLowerCase().slice(0, 254);
+          if (!throttle.begin(source, account)) return tooMany();
+          begun = true;
           let who: string | undefined;
           if (cloud) {
             who = await cloud.login(user, password);
@@ -754,7 +787,7 @@ export function createRemoteGate(deps: RemoteGateDeps): (req: IncomingMessage, r
           if (!res.headersSent) sendJson(res, 400, { error: tr('requisição inválida') });
         })
         .finally(() => {
-          if (begun) throttle.end(source, ok);
+          if (begun) throttle.end(source, ok, account);
         });
       return true;
     }

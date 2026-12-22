@@ -37,6 +37,7 @@ import { activeDismissals, expandDismissed } from './dismiss';
 import { loadPrefs, safeLocalStorage, savePrefs, worldOptionsFrom, type UiPrefs } from './prefs';
 import { SettingsPopover } from './settings';
 import { openCloudPanel, setContasHandler } from './accounts';
+import { mountInstallHint } from './install';
 import { ConnectWizard } from './connect-wizard';
 import { Sidebar } from './sidebar';
 import { SoundControl } from './sound';
@@ -293,6 +294,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
     });
   }
   drawer = new Drawer(ctx, terminal, pty);
+  mountInstallHint(root);
   const feed = new FeedPanel(ctx);
   const toasts = new Toasts(ctx);
   const updateToaster = new UpdateToaster(ctx, (n) => toasts.push(n));
@@ -388,6 +390,7 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
     newAgent: () => topbar.toggleSpawn(),
     canSpawn: () => topbar.canSpawn,
     openSettings: () => ctx.toggleSettings(),
+    openAbout: () => ctx.openAbout(),
     openPlugins: () => openPlugins(ctx.root),
     openCloud: (kind) => openCloudPanel(ctx.root, kind),
     openDeliveries: () => deliveries.button.click(),

@@ -15,6 +15,8 @@ import type { PtyProcess, SpawnPty } from './manager';
 const MAX_SOCKET_PATH = 100;
 const CONNECT_TRIES = 50;
 const CONNECT_EVERY_MS = 100;
+/** Hospedeiro que aceita a ligação e não responde: o servidor não pode ficar sem subir por causa dele. */
+const WELCOME_MS = 5_000;
 
 class RemoteProc implements PtyProcess {
   readonly persistent = true;
@@ -70,6 +72,8 @@ class RemoteProc implements PtyProcess {
   exited(code: number): void {
     if (this.exitCode !== undefined) return;
     this.exitCode = code;
+    // Caiu antes de dizer o PID: quem espera abrir não pode ficar pendurado (sem efeito se já abriu).
+    this.settle(tr('o processo dos terminais caiu antes de abrir o terminal'));
     this.exitCb?.({ exitCode: code });
   }
   failed(error: string): void {
@@ -96,6 +100,17 @@ export interface HostClientOptions {
   path: string;
   /** Abre o processo do hospedeiro (padrão: desligado do servidor, com o log em `<pasta do socket>/pty-host.log`). */
   start?: (path: string) => void;
+  welcomeMs?: number;
+}
+
+/** Há um hospedeiro no ar neste socket? (Então esta subida não veio de um container novo.) */
+export async function ptyHostAlive(path: string): Promise<boolean> {
+  try {
+    (await open(path)).destroy();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function startHostProcess(path: string): void {
@@ -133,6 +148,8 @@ export async function connectPtyHost(o: HostClientOptions): Promise<HostClient> 
   let socket: Socket | undefined;
   let linking: Promise<HostTerm[]> | undefined;
   let closed = false;
+  /** Os terminais que já existiam: registrados assim que o "welcome" chega, antes das mensagens logo atrás dele. */
+  let restored: RestoredTerm[] | undefined;
   /** Pedidos feitos enquanto religa. */
   let waiting: ToHost[] = [];
 
@@ -163,6 +180,15 @@ export async function connectPtyHost(o: HostClientOptions): Promise<HostClient> 
     else p.exited(m.code);
   };
 
+  const register = (terms: HostTerm[]): RestoredTerm[] =>
+    terms.map(({ key, pid, ...rest }) => {
+      const proc = new RemoteProc(key, send);
+      procs.set(key, proc);
+      proc.spawned(pid);
+      if (rest.exitCode !== undefined) proc.exited(rest.exitCode);
+      return { ...rest, proc };
+    });
+
   const attempt = async (): Promise<{ socket: Socket; terms: HostTerm[] }> => {
     let started = false;
     let last: unknown;
@@ -177,13 +203,22 @@ export async function connectPtyHost(o: HostClientOptions): Promise<HostClient> 
         await sleep(CONNECT_EVERY_MS);
         continue;
       }
-      const first = await new Promise<FromHost | undefined>((ok) => {
+      const first = await new Promise<FromHost | undefined>((ok, fail) => {
+        const timer = setTimeout(() => {
+          s.destroy();
+          fail(new Error(tr('o processo dos terminais não respondeu')));
+        }, o.welcomeMs ?? WELCOME_MS);
+        const done = (m?: FromHost) => {
+          clearTimeout(timer);
+          ok(m);
+        };
         onLines(s, (raw) => {
           const m = raw as FromHost;
-          if (m.t === 'welcome' || m.t === 'busy') ok(m);
+          if (m.t === 'welcome' && m.v === HOST_PROTOCOL) restored ??= register(m.terms);
+          if (m.t === 'welcome' || m.t === 'busy') done(m);
           else receive(m);
         });
-        s.once('close', () => ok(undefined));
+        s.once('close', () => done(undefined));
         write(s, { t: 'hello', v: HOST_PROTOCOL });
       });
       if (first?.t === 'welcome' && first.v === HOST_PROTOCOL) return { socket: s, terms: first.terms };
@@ -218,17 +253,10 @@ export async function connectPtyHost(o: HostClientOptions): Promise<HostClient> 
     return linking;
   }
 
-  const terms = await link();
-  const restored: RestoredTerm[] = terms.map(({ key, pid, ...rest }) => {
-    const proc = new RemoteProc(key, send);
-    procs.set(key, proc);
-    proc.spawned(pid);
-    if (rest.exitCode !== undefined) proc.exited(rest.exitCode);
-    return { ...rest, proc };
-  });
+  await link();
 
   return {
-    restored,
+    restored: restored ?? [],
     spawn: (file, args, opts) => {
       const proc = new RemoteProc(randomUUID(), send);
       procs.set(proc.key, proc);

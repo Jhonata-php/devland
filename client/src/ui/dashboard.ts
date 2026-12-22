@@ -1,6 +1,7 @@
 // Modo Painel: o DevLand sem o mapa. Uma plataforma limpa (inspirada no Conductor) com visão geral, agentes, contas e
 // pessoas. Usa os mesmos dados (snapshot) e as mesmas janelas do modo Escritório: conversa, Novo agente, Configurações,
 // Plugins e conectar contas. A troca fica em prefs.view (ui/index.ts liga e desliga).
+import { versionInfo, VERSION_ICONS } from './version';
 import { access } from '../net/access';
 import type { AccountInfo, AgentInfo } from '../../../shared/types';
 import { tr } from '../../../shared/i18n';
@@ -28,6 +29,8 @@ export interface DashActions {
   newAgent(): void;
   canSpawn(): boolean;
   openSettings(): void;
+  /** Configurações na parte "Sobre" (versão nova e "Atualizar agora"). */
+  openAbout(): void;
   openPlugins(): void;
   /** Entregas: o que os agentes terminaram (a mesma janela do escritório). */
   openDeliveries(): void;
@@ -93,6 +96,8 @@ export class Dashboard implements UiComponent {
   private readonly ptr: HTMLElement;
   private readonly meEl: HTMLElement;
   private people: { users: CloudUser[]; me: string } | null = null;
+  /** Link do último convite, quando a instalação não envia e-mail. */
+  private inviteLink = '';
   private peopleErr = '';
   private me: { name: string; email: string | null; role: string } | null = null;
 
@@ -196,7 +201,17 @@ export class Dashboard implements UiComponent {
       h('img', { class: 'dash-only-sm dash-top__logo', attrs: { src: '/assets/brand/logo-mark.png', srcset: '/assets/brand/logo-mark@4x.png 4x', alt: BRAND, width: 28, height: 28 } }),
       h('div', { class: 'dash-top__title' }, h('b', { text: page.label() }),
         h('span', { class: 'dash-live dash-hide-sm' }, h('i', { class: working ? 'is-on' : '' }), h('span', { text: working ? tr('{0} trabalhando', [working]) : tr('Ninguém trabalhando agora') }))),
-      h('div', { class: 'dash-top__act' }, this.quota(), find, chats, deliveries, settings, this.newBtn(true)));
+      h('div', { class: 'dash-top__act' }, this.updateBtn(), this.quota(), find, chats, deliveries, settings, this.newBtn(true)));
+  }
+
+  /** Versão nova: o selo da barra do topo do escritório não aparece no painel, então o aviso fica aqui. */
+  private updateBtn(): HTMLElement | null {
+    const info = versionInfo(this.ctx.store.liveSnapshot);
+    if (!info?.updates?.available || !info.updates.latest) return null;
+    const tip = tr('Nova versão do DevLand: v{0} (você usa a v{1}). Clique para ver as novidades e como atualizar.', [info.updates.latest, info.version]);
+    const btn = h('button', { class: 'dash-btn dash-btn--primary', type: 'button', title: tip, attrs: { 'aria-label': tip }, on: { click: () => this.act.openAbout() } }, h('span', { class: 'dash-hide-sm', text: tr('Atualizar') }));
+    btn.insertAdjacentHTML('afterbegin', VERSION_ICONS.up);
+    return btn;
   }
 
   /** Uso das contas na barra do topo: logo e duas barrinhas (5 horas e semana) por conta; leva à página Contas. */
@@ -279,7 +294,7 @@ export class Dashboard implements UiComponent {
     const snap = this.ctx.store.snapshot;
     const minute = Math.floor(this.ctx.now() / 30_000);
     // Pessoas não depende do snapshot: redesenhar apagaria o que se digita no convite.
-    const key = `${this.page}|${this.page === 'people' ? 0 : snap?.rev ?? -1}|${minute}|${access().admin}|${access().cloud}|${this.people ? this.people.users.length : -1}|${this.peopleErr}|${this.me?.name}|${this.act.chatsOpen()}|${this.ai.key()}|${this.page === 'connectors' ? this.mcp.key() : this.page === 'plugins' ? this.plugins.key() : ''}|${this.page === 'home' || this.page === 'github' ? this.gh.key() : ''}`;
+    const key = `${this.page}|${this.page === 'people' ? 0 : snap?.rev ?? -1}|${minute}|${access().admin}|${access().cloud}|${this.people ? this.people.users.length : -1}|${this.peopleErr}|${this.inviteLink}|${this.me?.name}|${this.act.chatsOpen()}|${this.ai.key()}|${this.page === 'connectors' ? this.mcp.key() : this.page === 'plugins' ? this.plugins.key() : ''}|${this.page === 'home' || this.page === 'github' ? this.gh.key() : ''}`;
     if (key === this.lastKey) return;
     // Alguém digitando na página (convite, pergunta à IA): não redesenha por baixo dele.
     const focus = document.activeElement;
@@ -416,12 +431,16 @@ export class Dashboard implements UiComponent {
       h('input', { attrs: { name: 'email', type: 'email', required: true, placeholder: tr('e-mail da pessoa'), autocomplete: 'off' } }),
       h('input', { attrs: { name: 'name', type: 'text', placeholder: tr('nome (opcional)'), autocomplete: 'off' } }),
       h('select', { attrs: { name: 'role', 'aria-label': tr('Papel') } }, h('option', { attrs: { value: 'user' }, text: tr('Usuário') }), h('option', { attrs: { value: 'admin' }, text: tr('Admin') })),
-      h('button', { class: 'dash-btn dash-btn--primary', type: 'submit', text: tr('Enviar convite') }),
+      h('button', { class: 'dash-btn dash-btn--primary', type: 'submit', text: tr('Convidar') }),
       h('p', { class: `dash-form-msg${this.peopleErr.startsWith('✓') ? ' is-ok' : ''}`, text: this.peopleErr.replace(/^✓ /, '') }));
     return h('div', { class: 'dash-page' },
       this.header(tr('Pessoas'), users.length === 1 ? tr('Só você por enquanto. Convide por e-mail e escolha o papel.') : tr('{0} pessoas com acesso. Convide por e-mail e escolha o papel.', [users.length]),
         h('button', { class: 'dash-btn', type: 'button', text: tr('Permissões detalhadas'), on: { click: () => this.act.openCloud('usuarios') } })),
-      h('section', { class: 'dash-card' }, h('h2', { text: tr('Convidar') }), form),
+      h('section', { class: 'dash-card' }, h('h2', { text: tr('Convidar') }), form,
+        this.inviteLink ? h('div', { class: 'dash-invite-link' },
+          h('p', { class: 'dash-muted', text: tr('Este DevLand não envia e-mail. Mande este link para a pessoa (vale 7 dias, uma vez só):') }),
+          h('input', { attrs: { type: 'text', readonly: true, value: this.inviteLink, 'aria-label': tr('Link do convite') }, on: { focus: (e: Event) => (e.target as HTMLInputElement).select() } }),
+          h('button', { class: 'dash-btn', type: 'button', text: tr('Copiar link'), on: { click: () => void navigator.clipboard?.writeText(this.inviteLink) } })) : null),
       h('section', { class: 'dash-card dash-table' },
         h('div', { class: 'dash-tr dash-tr--head' }, h('span', { text: tr('Pessoa') }), h('span', { text: tr('Papel') }), h('span', { text: tr('Segurança') }), h('span', { text: tr('Desde') }), h('span')),
         ...users.map((u) => {
@@ -543,18 +562,21 @@ export class Dashboard implements UiComponent {
     this.ctx.invalidate();
   }
 
-  private async call(method: string, url: string, body?: unknown): Promise<void> {
+  private async call(method: string, url: string, body?: unknown): Promise<{ link?: string }> {
     const r = await fetch(url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
     if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as { error?: string }).error || tr('Não deu certo.'));
+    return (await r.json().catch(() => ({}))) as { link?: string };
   }
 
   private async invite(form: HTMLFormElement): Promise<void> {
     const f = new FormData(form);
     const btn = form.querySelector('button')!;
     btn.disabled = true;
+    this.inviteLink = '';
     try {
-      await this.call('POST', '/api/cloud/invites', { email: f.get('email'), name: f.get('name'), role: f.get('role'), allow: ['permissions'] });
-      this.peopleErr = `✓ ${tr('Convite enviado para {0}.', [String(f.get('email'))])}`;
+      const { link } = await this.call('POST', '/api/cloud/invites', { email: f.get('email'), name: f.get('name'), role: f.get('role'), allow: ['permissions'] });
+      this.inviteLink = link ?? '';
+      this.peopleErr = `✓ ${tr(link ? 'Convite criado para {0}.' : 'Convite enviado para {0}.', [String(f.get('email'))])}`;
     } catch (err) {
       this.peopleErr = (err as Error).message;
     }

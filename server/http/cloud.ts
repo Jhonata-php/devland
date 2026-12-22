@@ -31,6 +31,8 @@ import {
 } from './remote';
 
 export interface CloudDeps {
+  /** DEVLAND_PUBLIC_URL: endereço usado nos links (sem ela vale o visto no acesso do admin). */
+  publicUrl?: string;
   store: UserStore;
   /** Pastas das contas do Claude Code (para a regra de push/merge dos agentes). */
   claudeDirs?: () => readonly string[];
@@ -301,6 +303,7 @@ function adminPage(): string {
     failed: tr('Não deu certo.'),
     allPerms: tr('todas'),
     sentTo: tr('Convite enviado para {0}.'),
+    createdFor: tr('Convite criado para {0}.'),
   };
   const body = `${EMBED_STYLE}<main>
   <h1>${esc(tr('Usuários'))}</h1>
@@ -317,7 +320,8 @@ function adminPage(): string {
     <div class="seg" id="irole" role="radiogroup"><button type="button" role="radio" aria-checked="true" data-v="user">${esc(t.user)}</button><button type="button" role="radio" aria-checked="false" data-v="admin">${esc(t.admin)}</button></div>
     <fieldset id="iperms">${FEATURES.map((f) => `<label><input type="checkbox" value="${f}"${f === 'permissions' ? ' checked' : ''}> ${esc(labels[f])}</label>`).join('')}</fieldset>
     <p id="iadmin" class="hint" hidden>${esc(tr('Admin pode tudo: ver e responder, terminal, agentes novos, contas e usuários.'))}</p>
-    <button id="invite" class="small">${esc(tr('Enviar convite por e-mail'))}</button>
+    <button id="invite" class="small">${esc(tr('Convidar'))}</button>
+    <div id="ilink" hidden><p class="hint">${esc(tr('Este DevLand não envia e-mail. Mande este link para a pessoa (vale 7 dias, uma vez só):'))}</p><input id="ilinkv" type="text" readonly onfocus="this.select()"></div>
   </div>
   <h2>${esc(tr('Esta sessão'))}</h2>
   <div class="card sess"><p>${esc(tr('Encerra o seu login em todos os aparelhos (celular, outros navegadores).'))}</p><button id="all" class="small ghost">${esc(tr('Sair de todos os aparelhos'))}</button></div>
@@ -366,10 +370,11 @@ function adminPage(): string {
   $('invite').onclick = async () => {
     const allow = [...$('iperms').querySelectorAll('input:checked')].map((i) => i.value);
     const email = $('iemail').value.trim();
-    $('invite').disabled = true;
+    $('invite').disabled = true; $('ilink').hidden = true;
     try {
-      await call('POST', '/api/cloud/invites', { role: irole, allow, email, name: $('iname').value.trim() });
-      err.textContent = T.sentTo.replace('{0}', email); err.className = 'ok';
+      const r = await call('POST', '/api/cloud/invites', { role: irole, allow, email, name: $('iname').value.trim() });
+      err.textContent = (r.link ? T.createdFor : T.sentTo).replace('{0}', email); err.className = 'ok';
+      if (r.link) { $('ilinkv').value = r.link; $('ilink').hidden = false; }
       $('iemail').value = ''; $('iname').value = '';
     } catch {} finally { $('invite').disabled = false; }
   };
@@ -544,6 +549,18 @@ export function createCloud(deps: CloudDeps): Cloud {
   const throttle = deps.throttle ?? new LoginThrottle();
   let code: string | undefined = store.isEmpty() ? (deps.setupCode ?? newSetupCode()) : undefined;
 
+  const origin = (req: IncomingMessage) => `${deps.secure(req) ? 'https' : 'http'}://${req.headers.host ?? ''}`;
+  /** Pedidos de "esqueci a senha" por chave, na última hora (e-mail e origem): sem isso vira bombardeio de e-mail. */
+  const asked = new Map<string, number[]>();
+  const askedTooMuch = (key: string, max: number): boolean => {
+    const t = Date.now();
+    const list = (asked.get(key) ?? []).filter((at) => t - at < 3_600_000);
+    if (list.length < max) list.push(t);
+    else return true;
+    if (asked.size >= 2000) asked.delete(asked.keys().next().value!);
+    asked.set(key, list);
+    return false;
+  };
   const signIn = (req: IncomingMessage, res: ServerResponse, uid: string) => {
     const { token, maxAgeS } = sessions.issue(uid);
     sendJson(res, 200, { ok: true }, { 'Set-Cookie': loginCookies(token, maxAgeS, true, deps.secure(req)) });
@@ -553,21 +570,31 @@ export function createCloud(deps: CloudDeps): Cloud {
     if (err instanceof UserError) sendJson(res, 400, { error: err.message });
     else sendJson(res, 400, { error: tr('requisição inválida') });
   };
-  /** Uma tentativa com freio (código de instalação, convite): as mesmas regras do login. */
+  /** Uma tentativa com freio (código de instalação, convite): as mesmas regras do login. O corpo é lido antes de
+   *  ocupar o freio, para um pedido que nunca termina não travar o de mais ninguém. */
   const guarded = (req: IncomingMessage, res: ServerResponse, run: (body: Record<string, unknown>) => Promise<boolean>) => {
     const source = forwardedClient(req) || clientSource(req.socket.remoteAddress, undefined, new Set());
-    if (throttle.retryAfter(source) > 0 || !throttle.begin(source)) {
-      req.resume();
+    const account = req.url ?? '';
+    const tooMany = () => {
       const wait = Math.max(1, throttle.retryAfter(source));
-      return sendJson(res, 429, { error: tr('Muitas tentativas. Tente de novo em {0} s.', [wait]) }, { 'Retry-After': String(wait) });
+      sendJson(res, 429, { error: tr('Muitas tentativas. Tente de novo em {0} s.', [wait]) }, { 'Retry-After': String(wait) });
+    };
+    if (throttle.retryAfter(source) > 0) {
+      req.resume();
+      return tooMany();
     }
+    let begun = false;
     let ok = false;
     json(req)
       .then(async (body) => {
+        if (!throttle.begin(source, account)) return tooMany();
+        begun = true;
         ok = await run(body);
       })
       .catch((err) => fail(res, err))
-      .finally(() => throttle.end(source, ok));
+      .finally(() => {
+        if (begun) throttle.end(source, ok, account);
+      });
   };
   const userOf = (req: IncomingMessage) => {
     const uid = remoteUserOf(req);
@@ -579,6 +606,10 @@ export function createCloud(deps: CloudDeps): Cloud {
       return (await store.verify(name, password))?.id;
     },
     needsSetup: () => store.isEmpty(),
+    stamp(id) {
+      const u = store.get(id);
+      return u && `${u.epoch}|${u.role}|${u.allow.join(',')}`;
+    },
     needsCode: (id) => store.needsSecondFactor(id),
     checkCode: (id, code) => store.checkSecondFactor(id, code),
     publicRoute(req, res, url) {
@@ -626,6 +657,7 @@ export function createCloud(deps: CloudDeps): Cloud {
           }
           const admin = await store.create(str(body.name), str(body.password), 'admin', [], str(body.email));
           code = undefined;
+          if (req.headers.host) store.setOrigin(origin(req));
           signIn(req, res, admin.id);
           return true;
         });
@@ -663,10 +695,15 @@ export function createCloud(deps: CloudDeps): Cloud {
             return false;
           }
           // Resposta igual exista a conta ou não (não revela quem tem conta); o e-mail sai em segundo plano.
-          const user = store.findForReset(str(body.login));
-          if (user?.email) {
+          const login = str(body.login).trim().toLowerCase();
+          const from = forwardedClient(req) || req.socket.remoteAddress || '';
+          const user = askedTooMuch(`ip:${from}`, 10) || askedTooMuch(`to:${login}`, 3) ? undefined : store.findForReset(login);
+          // O link nunca sai do cabeçalho Host deste pedido (quem pede não está logado e pode forjá-lo).
+          const base = deps.publicUrl ?? store.origin;
+          if (user?.email && !base) deps.warn?.(tr('Não enviei o e-mail de redefinição: falta o endereço público (entre uma vez como admin ou defina DEVLAND_PUBLIC_URL).'));
+          if (user?.email && base) {
             const { token } = store.createReset(user.id);
-            const link = `${deps.secure(req) ? 'https' : 'http'}://${req.headers.host ?? ''}/redefinir/${token}`;
+            const link = `${base}/redefinir/${token}`;
             void deps.mailer
               .send({
                 to: user.email,
@@ -711,7 +748,9 @@ export function createCloud(deps: CloudDeps): Cloud {
         }
         guarded(req, res, async (body) => {
           const user = await store.resetPassword(str(body.token), str(body.password));
-          signIn(req, res, user.id);
+          // Com verificação em 2 etapas não entra direto: o e-mail sozinho não pode pular o código. Vai para o login.
+          if (store.needsSecondFactor(user.id)) sendJson(res, 200, { ok: true });
+          else signIn(req, res, user.id);
           return true;
         });
         return true;
@@ -797,23 +836,34 @@ export function createCloud(deps: CloudDeps): Cloud {
     }
     if (path === '/api/cloud/me') {
       req.resume();
+      if (me.role === 'admin' && req.headers.host) store.setOrigin(origin(req));
       sendJson(res, 200, { id: me.id, name: me.name, email: me.email ?? null, role: me.role, allow: [...allowedOf(me)], totp: !!me.totpEnabled });
       return true;
     }
-    if (path === '/api/cloud/email' && method === 'POST') {
+    /** Mudanças na própria conta que valem uma conta roubada: pedem a senha atual, com o freio do login. */
+    const withPassword = (run: (body: Record<string, unknown>) => unknown) => {
+      const key = `conta:${me.id}`;
       json(req)
-        .then((body) => sendJson(res, 200, { ok: true, email: store.setEmail(me.id, str(body.email)).email }))
+        .then(async (body) => {
+          if (!throttle.begin(key)) return sendJson(res, 429, { error: tr('Muitas tentativas. Tente de novo em {0} s.', [Math.max(1, throttle.retryAfter(key))]) });
+          let ok = false;
+          try {
+            ok = await store.checkPassword(me.id, str(body.password));
+            if (!ok) return sendJson(res, 403, { error: tr('Senha incorreta.') });
+            sendJson(res, 200, run(body));
+          } finally {
+            throttle.end(key, ok);
+          }
+        })
         .catch((err) => fail(res, err));
+    };
+    if (path === '/api/cloud/email' && method === 'POST') {
+      withPassword((body) => ({ ok: true, email: store.setEmail(me.id, str(body.email)).email }));
       return true;
     }
     // Verificação em duas etapas da própria conta: começar (segredo novo), confirmar com um código e desligar.
     if (path === '/api/cloud/totp/start' && method === 'POST') {
-      req.resume();
-      try {
-        sendJson(res, 200, store.startTotp(me.id));
-      } catch (err) {
-        fail(res, err);
-      }
+      withPassword(() => store.startTotp(me.id));
       return true;
     }
     if (path === '/api/cloud/totp/enable' && method === 'POST') {
@@ -823,12 +873,10 @@ export function createCloud(deps: CloudDeps): Cloud {
       return true;
     }
     if (path === '/api/cloud/totp/disable' && method === 'POST') {
-      json(req)
-        .then((body) => {
-          store.disableTotp(me.id, str(body.code));
-          sendJson(res, 200, { ok: true });
-        })
-        .catch((err) => fail(res, err));
+      withPassword((body) => {
+        store.disableTotp(me.id, str(body.code));
+        return { ok: true };
+      });
       return true;
     }
     if (path === '/api/cloud/logout-all' && method === 'POST') {
@@ -946,11 +994,12 @@ export function createCloud(deps: CloudDeps): Cloud {
     if (path === '/api/cloud/invites' && method === 'POST') {
       json(req)
         .then(async (body) => {
-          if (!deps.mailer) throw new UserError(tr('Para convidar, configure o envio de e-mail (SMTP) desta instalação.'));
           const email = str(body.email).trim();
           if (!email) throw new UserError(tr('Digite o e-mail da pessoa.'));
           const { token, expiresAt } = store.createInvite(role(body.role) ?? 'user', cleanAllow(body.allow), me.id, email, str(body.name));
-          const link = `${deps.secure(req) ? 'https' : 'http'}://${req.headers.host ?? ''}/convite/${token}`;
+          const link = `${deps.publicUrl ?? origin(req)}/convite/${token}`;
+          // Sem e-mail configurado, o admin recebe o link e entrega ele mesmo.
+          if (!deps.mailer) return sendJson(res, 200, { ok: true, expiresAt, link });
           try {
             await deps.mailer.send({
               to: email.toLowerCase(),

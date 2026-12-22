@@ -10,7 +10,18 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Segurança
+- **Recuperação de senha e conta (Cloud).** O link de "esqueci a senha" deixa de usar o cabeçalho do pedido (usa o endereço visto no acesso do admin, ou `DEVLAND_PUBLIC_URL`); redefinir a senha não pula mais a verificação em 2 etapas; trocar o e-mail ou mexer nas 2 etapas pede a senha atual; quem é removido ou perde permissão tem as ligações abertas cortadas, e os convites que criou caem; o limite de tentativas não é mais zerado por um login de outra conta nem trava quem não errou, e o "esqueci a senha" tem limite de e-mails.
+
+### Corrigido
+- **Aviso de versão nova no painel.** O selo ficava só na barra do escritório, escondida no painel; agora o topo mostra o botão **Atualizar**.
+
+### Corrigido
+- **Terminais à parte: agentes em dobro e travamentos.** No Cloud, reiniciar só o servidor podia abrir a mesma conversa duas vezes; saída e fim de um terminal podiam se perder ao religar; e um processo dos terminais caído ou mudo deixava pedidos (ou a subida do DevLand) pendurados.
+
 ### Adicionado
+- **Celular: instalar o app e login melhor.** Depois de entrar, o navegador do celular mostra como instalar o DevLand na tela inicial; a tela de login ficou centralizada, com campos e botões maiores.
+- **Convidar pessoas sem e-mail configurado.** Numa instalação sem SMTP, o convite agora mostra o link para o admin copiar e mandar por onde quiser; antes não dava para adicionar ninguém.
 - **Os agentes continuam trabalhando quando o DevLand reinicia.** Os terminais abertos pelo DevLand passaram para um processo à parte: atualizar, reiniciar ou uma queda do servidor não os encerra mais, e eles voltam com a mesma tela. Para encerrá-los de propósito, `npm run agents:stop`; `DEVLAND_PTY_HOST=0` volta ao jeito antigo. No serviço do Linux, rode `npm run service:install` de novo. No Cloud, é preciso implantar a imagem nova uma vez; reimplantar o container continua encerrando os processos (as conversas são retomadas). No Windows nada muda.
 - **Troca automática de conta no limite.** Com o terminal interativo ligado (`DEVLAND_PTY=1`), um agente principal do Claude Code parado (ocioso ou esperando você) num terminal aberto pelo DevLand, numa conta que estourou o limite de 5 horas ou da semana, passa sozinho para a conta do Claude com mais folga, com o mesmo histórico (o caminho do botão "Continuar na <conta>"), e recebe o pedido para continuar de onde parou. A pasta em que a conta de origem confiava passa a ser confiável na de destino (senão a sessão parava na pergunta). Sessões de outro terminal ou do app do Claude não são encerradas: o escritório avisa e fica o botão. `DEVLAND_AUTO_SWITCH=0` desliga.
 - **Retomar conversa pelo histórico.** Uma sessão encerrada aberta pelo histórico ganha o botão **Retomar conversa** (`claude --resume`, na conta e na pasta dela), com o terminal interativo ligado.

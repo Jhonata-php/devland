@@ -25,6 +25,23 @@ function savedLanguage(): LanguageChoice {
   }
 }
 
+/** Senha atual, num campo que não a mostra (window.prompt mostraria). Cancelar devolve undefined. */
+function askPassword(): Promise<string | undefined> {
+  return new Promise((done) => {
+    const input = h('input', { class: 'ui-rename__input', type: 'password', attrs: { autocomplete: 'current-password', 'aria-label': tr('Sua senha atual') } });
+    const cancel = h('button', { class: 'ui-btn', type: 'button', text: tr('Cancelar'), on: { click: () => dialog.close() } });
+    const form = h('form', { attrs: { method: 'dialog' } }, h('p', { text: tr('Digite a sua senha atual para continuar:') }), input, h('div', { class: 'ui-totp__row' }, cancel, h('button', { class: 'ui-btn', type: 'submit', attrs: { value: 'ok' }, text: tr('Confirmar') })));
+    const dialog = h('dialog', { class: 'ui-password' }, form);
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      done(dialog.returnValue === 'ok' && input.value ? input.value : undefined);
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+    input.focus();
+  });
+}
+
 /** Salva a escolha e recarrega: os textos são montados uma vez, ao carregar a página. */
 function pickLanguage(v: LanguageChoice): void {
   if (v === savedLanguage()) return;
@@ -513,18 +530,22 @@ export class SettingsPopover implements UiComponent {
   /** Ativar: segredo novo, link para o app de senhas e confirmação com um código; desativar pede um código. */
   private async toggleTotp(): Promise<void> {
     if (this.totpOn) {
+      const password = await askPassword();
+      if (!password) return;
       const code = window.prompt(tr('Código do app autenticador (ou um código de reserva) para desativar:'))?.trim();
       if (!code) return;
       try {
-        await this.cloudPost('/api/cloud/totp/disable', { code });
+        await this.cloudPost('/api/cloud/totp/disable', { code, password });
         this.syncTotp(false);
       } catch (err) {
         setText(this.totpHint, (err as Error).message);
       }
       return;
     }
+    const password = await askPassword();
+    if (!password) return;
     try {
-      const { secret, uri } = await this.cloudPost<{ secret: string; uri: string }>('/api/cloud/totp/start', {});
+      const { secret, uri } = await this.cloudPost<{ secret: string; uri: string }>('/api/cloud/totp/start', { password });
       const input = h('input', { class: 'ui-rename__input', type: 'text', attrs: { inputmode: 'numeric', autocomplete: 'one-time-code', placeholder: '123456', maxlength: '6', 'aria-label': tr('Código de verificação') } });
       const msg = h('p', { class: 'ui-set__hint' });
       const confirm = h('button', {
@@ -566,7 +587,9 @@ export class SettingsPopover implements UiComponent {
   private async setEmail(): Promise<void> {
     const email = window.prompt(tr('E-mail para entrar no DevLand:'))?.trim();
     if (!email) return;
-    const res = await fetch('/api/cloud/email', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }) });
+    const password = await askPassword();
+    if (!password) return;
+    const res = await fetch('/api/cloud/email', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) });
     if (res.ok) {
       this.meLoaded = false;
       void this.loadMe();
