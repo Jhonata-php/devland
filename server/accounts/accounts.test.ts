@@ -1,4 +1,5 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setQuiet } from '../log';
@@ -11,6 +12,21 @@ setQuiet(true);
 
 // Raiz absoluta também no Windows (lá o resolve põe a letra do drive).
 const H = resolve('/Users/fulano');
+
+describe('contas desativadas e removidas', () => {
+  it('o estado vale entre reinícios; removida some da lista, desativada aparece marcada', () => {
+    const home = mkdtempSync(join(tmpdir(), 'dl-acc-'));
+    const dirs = ['.claude', '.claude-2'].map((n) => join(home, n));
+    for (const d of dirs) mkdirSync(join(d, 'projects'), { recursive: true });
+    const open = () => new AccountsService({ dirs, home, env: {}, onChange: () => {}, stateFile: join(home, 'state.json') });
+    const first = open();
+    first.setState(dirs[0], 'off');
+    first.setState(dirs[1], 'removed');
+    const list = open().list(new Map());
+    expect(list.map((a) => [a.id, a.off])).toEqual([['.claude', true]]);
+    rmSync(home, { recursive: true, force: true });
+  });
+});
 
 describe('aliases de shell', () => {
   it('só linhas alias que invocam o claude; CLAUDE_CONFIG_DIR expandido', () => {

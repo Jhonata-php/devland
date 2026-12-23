@@ -4940,4 +4940,10 @@ export const ES: Readonly<Record<string, string>> = {
   "Sua senha atual": "Tu contraseña actual",
   "Digite a sua senha atual para continuar:": "Escribe tu contraseña actual para continuar:",
   "Não enviei o e-mail de redefinição: falta o endereço público (entre uma vez como admin ou defina DEVLAND_PUBLIC_URL).": "No envié el correo de restablecimiento: falta la dirección pública (entra una vez como admin o define DEVLAND_PUBLIC_URL).",
+  "não consegui sair da conta: {0}": "no pude cerrar la sesión de la cuenta: {0}",
+  "conta não encontrada": "cuenta no encontrada",
+  "encerre os agentes desta conta antes de removê-la": "cierra los agentes de esta cuenta antes de quitarla",
+  "Desativada": "Desactivada",
+  "Reativar": "Reactivar",
+  "Remover a conta {0}? O DevLand sai do login dela; para usar de novo será preciso conectar outra vez. As conversas guardadas ficam.": "¿Quitar la cuenta {0}? DevLand cierra su sesión; para usarla de nuevo habrá que conectarla otra vez. Las conversaciones guardadas se quedan.",
 };

@@ -43,6 +43,8 @@ export interface ConnectDeps {
   ghBin?: string;
   /** Pasta de conta do Claude nova (já logada): entra na lista de contas do escritório. */
   onClaudeDir(dir: string): void;
+  /** O Codex entrou nesta pasta (a conta volta a valer, se tinha sido removida). */
+  onCodexDir?(dir: string): void;
   /** Contas mudaram (conectou, falhou): a página relê. */
   onChange(): void;
 }
@@ -145,6 +147,14 @@ export class ConnectService {
     return out;
   }
 
+  /** Sai do login desta conta (as conversas guardadas na pasta ficam). */
+  async logout(provider: 'claude' | 'codex', dir: string): Promise<void> {
+    const bin = provider === 'claude' ? this.deps.claudeBin : this.deps.codexBin;
+    if (!bin) throw new Error(tr('{0} não está instalado neste servidor', [provider]));
+    const r = await this.run(bin, provider === 'claude' ? ['auth', 'logout'] : ['logout'], { [provider === 'claude' ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME']: dir });
+    if (!r.ok) throw new Error(tr('não consegui sair da conta: {0}', [(r.stderr || r.stdout).trim().slice(0, 200)]));
+  }
+
   /** Repositórios da conta do GitHub (os da pessoa e das organizações dela). */
   async repos(): Promise<{ name: string; private: boolean; cloned: boolean }[]> {
     if (!this.deps.ghBin) return [];
@@ -194,6 +204,7 @@ export class ConnectService {
       mkdirForAgent(join(job.dir, 'projects'));
       this.deps.onClaudeDir(job.dir);
     }
+    if (job.provider === 'codex' && job.dir) this.deps.onCodexDir?.(job.dir);
     if (job.provider === 'github') {
       await this.run(this.deps.ghBin!, ['auth', 'setup-git']);
       // Autor dos commits dos agentes: o usuário do GitHub (e-mail noreply, que o GitHub sempre aceita).

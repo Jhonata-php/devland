@@ -45,6 +45,8 @@ export interface CloudDeps {
   throttle?: LoginThrottle;
   /** Conectar contas pela web (Claude, Codex, GitHub); ausente = recurso desligado. */
   connect?: () => ConnectService | undefined;
+  /** Desativar, reativar ou remover uma conta (Claude/Codex) pelo id dela no escritório. */
+  accountAction?: (id: string, action: 'off' | 'on' | 'remove') => Promise<void>;
   /** Código de instalação: DEVLAND_SETUP_CODE (a loja do Velix sorteia e mostra em "Credenciais") ou aleatório. */
   setupCode?: string;
   /** Chave da ligação com computadores (Contas → "Seu computador"); ausente = recurso desligado. */
@@ -933,6 +935,18 @@ export function createCloud(deps: CloudDeps): Cloud {
       req.resume();
       if (!url.searchParams.has('embed')) redirect(res, '/?painel=usuarios');
       else sendHtml(res, adminPage());
+      return true;
+    }
+    if (path === '/api/cloud/account' && method === 'POST') {
+      json(req)
+        .then(async (body) => {
+          const action = body.action;
+          if (me.role !== 'admin') return sendJson(res, 403, { error: tr('só o admin') });
+          if (!deps.accountAction || (action !== 'off' && action !== 'on' && action !== 'remove')) return sendJson(res, 404, { error: tr('não encontrado') });
+          await deps.accountAction(str(body.id), action);
+          sendJson(res, 200, { ok: true });
+        })
+        .catch((err: unknown) => sendJson(res, 400, { error: err instanceof Error ? err.message : String(err) }));
       return true;
     }
     // Contas da instalação: só admin conecta.

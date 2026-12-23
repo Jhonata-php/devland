@@ -533,13 +533,32 @@ export class Dashboard implements UiComponent {
     return h('section', { class: 'dash-card dash-account' },
       h('div', { class: 'dash-account__head' }, this.logo(a, true),
         h('div', { class: 'dash-account__who' }, h('b', { text: a.name }), h('small', { text: a.email ?? a.organization ?? a.configDir })),
-        a.plan ? h('span', { class: 'dash-badge', text: a.plan }) : null),
+        a.off ? h('span', { class: 'dash-badge', text: tr('Desativada') }) : a.plan ? h('span', { class: 'dash-badge', text: a.plan }) : null),
       u?.noQuota ? h('p', { class: 'dash-bad', text: tr('Sem cota nem créditos para usar agora.') }) : null,
       u ? h('div', { class: 'dash-bars' }, this.bar(tr('Sessão de 5 horas'), u.fiveHour, now), this.bar(tr('Semana'), u.sevenDay, now), this.bar(tr('Semana · Opus'), u.sevenDayOpus, now))
         : h('p', { class: 'dash-muted', text: tr('O uso aparece quando a conta abre uma sessão com o plugin do DevLand.') }),
       h('div', { class: 'dash-account__foot' },
         h('span', { text: open === 1 ? tr('1 sessão aberta') : tr('{0} sessões abertas', [open]) }),
-        h('span', { class: 'dash-muted', text: a.usageStatus === 'stale' ? tr('números antigos') : a.usageStatus === 'ok' ? tr('ao vivo') : tr('sem números') })));
+        h('span', { class: 'dash-muted', text: a.usageStatus === 'stale' ? tr('números antigos') : a.usageStatus === 'ok' ? tr('ao vivo') : tr('sem números') })),
+      this.accountActions(a));
+  }
+
+  /** Cloud, admin: desativar (não recebe agentes novos), reativar ou remover (sai do login). */
+  private accountActions(a: AccountInfo): HTMLElement | null {
+    if (!access().cloud || !access().admin) return null;
+    const btn = (text: string, action: 'off' | 'on' | 'remove') =>
+      h('button', { class: 'dash-btn', type: 'button', text, on: { click: () => void this.accountAction(a, action) } });
+    return h('div', { class: 'dash-account__act' }, a.off ? btn(tr('Reativar'), 'on') : btn(tr('Desativar'), 'off'), btn(tr('Remover'), 'remove'));
+  }
+
+  private async accountAction(a: AccountInfo, action: 'off' | 'on' | 'remove'): Promise<void> {
+    if (action === 'remove' && !window.confirm(tr('Remover a conta {0}? O DevLand sai do login dela; para usar de novo será preciso conectar outra vez. As conversas guardadas ficam.', [a.email ?? a.name]))) return;
+    try {
+      const res = await fetch('/api/cloud/account', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: a.id, action }) });
+      if (!res.ok) window.alert(((await res.json().catch(() => ({}))) as { error?: string }).error ?? tr('Não deu certo.'));
+    } catch {
+      window.alert(tr('Não deu certo.'));
+    }
   }
 
   // ------------------------------------------------------------------ Cloud

@@ -432,7 +432,7 @@ export class SpawnPanel {
   }
 
   private renderAccounts(): void {
-    const list = (this.ctx.store.snapshot?.accounts ?? []).filter((a) => a.provider !== 'codex' && !a.configDir.endsWith('.claude-ollama'));
+    const list = (this.ctx.store.snapshot?.accounts ?? []).filter((a) => !a.off && a.provider !== 'codex' && !a.configDir.endsWith('.claude-ollama'));
     if (this.account === 'ollama' && !this.localModel) this.account = '';
     if (this.account === 'codex' && !this.codexReady()) this.account = '';
     this.renderEngines();

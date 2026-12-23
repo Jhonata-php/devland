@@ -202,6 +202,7 @@ if (config.remote?.cloud && !(await ptyHostAlive(join(config.dataDir, 'pty.sock'
 }
 const accounts = new AccountsService({
   dirs: config.claudeDirs,
+  stateFile: join(config.dataDir, 'accounts-state.json'),
   home: config.home,
   env: process.env,
   usageDir: config.usageDir,
@@ -306,7 +307,15 @@ const viaHttps = (req: http.IncomingMessage) => req.headers['x-forwarded-proto']
 // com a chave que o admin vê em Contas). Precisa dos agentes externos ligados.
 const linkToken = cloudStore && external ? new LinkToken(config.dataDir, process.env.DEVLAND_LINK_TOKEN) : undefined;
 const linkReceiver = linkToken && external ? createLinkReceiver({ token: () => linkToken.get(), live: external }) : undefined;
-const cloud = cloudStore && remoteSessions ? createCloud({ publicUrl: /^https?:\/\/[^\s/]+\/?$/.test(process.env.DEVLAND_PUBLIC_URL ?? '') ? process.env.DEVLAND_PUBLIC_URL!.replace(/\/$/, '') : undefined,
+const cloud = cloudStore && remoteSessions ? createCloud({ accountAction: async (id, action) => {
+      const account = accounts.find(id);
+      if (!account || (account.provider !== 'claude' && account.provider !== 'codex')) throw new Error(tr('conta não encontrada'));
+      if (action !== 'remove') return accounts.setState(account.dir, action === 'off' ? 'off' : undefined);
+      if (hub.current().accounts.find((a) => a.id === id)?.sessions) throw new Error(tr('encerre os agentes desta conta antes de removê-la'));
+      if (!late.connect) throw new Error(tr('Conectar contas pela web está desligado.'));
+      await late.connect.logout(account.provider, account.dir);
+      accounts.setState(account.dir, 'removed');
+    }, publicUrl: /^https?:\/\/[^\s/]+\/?$/.test(process.env.DEVLAND_PUBLIC_URL ?? '') ? process.env.DEVLAND_PUBLIC_URL!.replace(/\/$/, '') : undefined,
       store: cloudStore,
       sessions: remoteSessions,
       secure: viaHttps,
@@ -528,7 +537,7 @@ const spawnOn = config.messages && ptyOptIn;
 function pickAccountId(list: { id: string; dir: string }[]): string | undefined {
   const snap = hub.current();
   return pickAccountByLoad(
-    list.map((a) => {
+    list.filter((a) => !accounts.stateOf(a.dir)).map((a) => {
       const u = snap.accounts.find((x) => x.id === a.id)?.usage;
       return { id: a.id, connected: !cloud || existsSync(join(a.dir, '.credentials.json')), fiveHour: u?.fiveHour?.utilization, sevenDay: u?.sevenDay?.utilization };
     }),
@@ -560,7 +569,7 @@ const spawn = spawnOn
       },
       accountDir: (id) => {
         // A conta "IA local" só entra quando escolhida pelo nome (ver localAgent): a escolha automática fica nas do Claude.
-        const list = accounts.entries().filter((e) => !e.dir.endsWith(LOCAL_ACCOUNT_DIR));
+        const list = accounts.entries().filter((e) => !e.dir.endsWith(LOCAL_ACCOUNT_DIR) && !accounts.stateOf(e.dir));
         const a = (id && id !== 'auto' ? list.find((e) => e.id === id) : undefined) ?? (cloud ? list.find((e) => e.id === pickAccountId(list.map((x) => ({ id: x.id, dir: x.dir, isDefault: isDefaultDir(x.dir, config.home) })))) : undefined);
         return a && !isDefaultDir(a.dir, config.home) ? a.dir : undefined;
       },
@@ -721,7 +730,9 @@ if (cloud && spawnPty && claudeBin && agentUser) {
     claudeBin,
     codexBin: findCodexBin(process.env),
     ghBin: findExecutable('gh'),
+    onCodexDir: (dir) => accounts.setState(dir, undefined),
     onClaudeDir: (dir) => {
+      accounts.setState(dir, undefined);
       accounts.addDir(dir);
       ensureUsageTap([dir], usageTapPath);
       void ensureDevLandPlugins([dir], claudeBin, config.rootDir);

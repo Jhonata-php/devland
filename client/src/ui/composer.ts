@@ -249,6 +249,7 @@ export class MessageComposer {
     const snap = this.ctx.store.snapshot;
     if (!agent || agent.kind !== 'main' || agent.provider === 'codex' || !snap) return undefined;
     const free = snap.accounts
+      .filter((x) => !x.off)
       .filter((a) => a.id !== agent.account && a.provider !== 'codex' && !a.configDir.endsWith('.claude-ollama') && !limitedUntil(a.usage, snap.serverTime))
       .sort((a, b) => (a.usage?.fiveHour?.utilization ?? 0) - (b.usage?.fiveHour?.utilization ?? 0));
     return free[0] ? { id: free[0].id, name: free[0].name } : undefined;

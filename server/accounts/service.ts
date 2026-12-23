@@ -4,7 +4,8 @@
 // As contas do Claude Code saem dos config dirs (detectAccounts). As de outras ferramentas (Codex) chegam de fora,
 // descobertas pela fonte delas (setProviderAccounts), com ids únicos entre todas as contas; o uso delas também é
 // empurrado pela fonte (setUsage), ao lado do statusline e do cache do /usage do Claude Code.
-import { basename, resolve } from 'node:path';
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { basename, dirname, resolve } from 'node:path';
 import type { AccountInfo, AccountUsage, Provider } from '../../shared/types';
 import { log } from '../log';
 import { detectAccounts, type DetectedAccount } from './detect';
@@ -44,7 +45,12 @@ export interface AccountsServiceOptions {
   usageDir?: string;
   /** Intervalo de releitura da pasta do statusline (padrão 5 s). */
   statuslineMs?: number;
+  /** Onde guardar as contas desativadas e removidas; sem ele, só em memória. */
+  stateFile?: string;
 }
+
+/** Desativada: aparece, mas não recebe agentes novos. Removida: saiu do login e some da tela. */
+export type AccountState = 'off' | 'removed';
 
 export class AccountsService {
   readonly usage = new UsageStore();
@@ -58,9 +64,16 @@ export class AccountsService {
   /** Assinatura do uso exibido (o status muda sozinho com o tempo: ok -> stale, janelas reiniciam). */
   private usageSig = '';
   private readonly now: () => number;
+  private readonly states = new Map<string, AccountState>();
 
   constructor(private readonly opts: AccountsServiceOptions) {
     this.now = opts.now ?? Date.now;
+    try {
+      for (const [dir, state] of Object.entries(JSON.parse(readFileSync(opts.stateFile!, 'utf8')) as Record<string, unknown>))
+        if (state === 'off' || state === 'removed') this.states.set(dir, state);
+    } catch {
+      // sem arquivo: todas ativas
+    }
     this.statusline = opts.usageDir ? new StatuslineUsageReader(opts.usageDir) : null;
     this.refresh();
     this.refreshStatusline();
@@ -71,6 +84,23 @@ export class AccountsService {
     if (this.opts.dirs.includes(dir)) return this.refresh();
     this.opts.dirs = [...this.opts.dirs, dir];
     this.refresh();
+  }
+
+  stateOf(dir: string): AccountState | undefined {
+    return this.states.get(resolve(dir));
+  }
+
+  /** Desativa, remove ou (sem estado) reativa a conta desta pasta. */
+  setState(dir: string, state: AccountState | undefined): void {
+    if (this.stateOf(dir) === state) return;
+    if (state) this.states.set(resolve(dir), state);
+    else this.states.delete(resolve(dir));
+    if (this.opts.stateFile) {
+      mkdirSync(dirname(this.opts.stateFile), { recursive: true });
+      writeFileSync(`${this.opts.stateFile}.tmp`, `${JSON.stringify(Object.fromEntries(this.states))}\n`);
+      renameSync(`${this.opts.stateFile}.tmp`, this.opts.stateFile);
+    }
+    this.opts.onChange();
   }
 
   /** Relê metadados e o cache de uso (barato: dois ou três JSONs pequenos). */
@@ -233,7 +263,8 @@ export class AccountsService {
   /** Contas (de todas as ferramentas) no formato do protocolo; `sessions` = sessões abertas por conta. */
   list(sessions: ReadonlyMap<string, number>): AccountInfo[] {
     const now = this.now();
-    return this.allEntries().map((e) => {
+    // Removida some (a não ser que ainda tenha sessão aberta).
+    return this.allEntries().filter((e) => this.stateOf(e.dir) !== 'removed' || sessions.get(e.id)).map((e) => {
       const d = e.detected;
       const view = this.usage.view(e.id, now);
       const info: AccountInfo = {
@@ -247,6 +278,7 @@ export class AccountsService {
       };
       // Ausente = 'claude' (o snapshot das contas do Claude Code não muda).
       if (e.provider !== 'claude') info.provider = e.provider;
+      if (this.stateOf(e.dir)) info.off = true;
       if (d.email) info.email = d.email;
       if (d.organization) info.organization = d.organization;
       if (d.plan) info.plan = d.plan;

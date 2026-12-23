@@ -1269,3 +1269,5 @@ html.is-panel .ui-root .ui-toast { max-width: 100%; box-sizing: border-box; }
 .dash-ai-api__calls { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
 .dash-ai-api__calls li { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 6px 8px; border-radius: 8px; background: rgba(127, 127, 127, 0.08); overflow-wrap: anywhere; }
 .dash-ai-api__calls li.is-err { background: rgba(255, 90, 80, 0.14); }
+
+.dash-account__act { display: flex; gap: 8px; justify-content: flex-end; }

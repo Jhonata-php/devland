@@ -372,6 +372,8 @@ export interface AccountInfo {
   id: string;
   /** Ferramenta da conta; ausente = 'claude'. */
   provider?: Provider;
+  /** Desativada: não recebe agentes novos. */
+  off?: boolean;
   /** Rótulo curtíssimo (1–3 caracteres), ex.: "C" e "D" — atalhos detectados no shell — ou derivado. */
   short: string;
   /** Nome amigável. Ex.: "Conta C". */

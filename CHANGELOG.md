@@ -10,6 +10,9 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Novo
+- **Desativar e remover contas (Cloud).** Na página Contas, o admin pode desativar uma conta (ela não recebe agentes novos), reativar ou remover (o DevLand sai do login; as conversas guardadas ficam).
+
 ### Segurança
 - **Recuperação de senha e conta (Cloud).** O link de "esqueci a senha" deixa de usar o cabeçalho do pedido (usa o endereço visto no acesso do admin, ou `DEVLAND_PUBLIC_URL`); redefinir a senha não pula mais a verificação em 2 etapas; trocar o e-mail ou mexer nas 2 etapas pede a senha atual; quem é removido ou perde permissão tem as ligações abertas cortadas, e os convites que criou caem; o limite de tentativas não é mais zerado por um login de outra conta nem trava quem não errou, e o "esqueci a senha" tem limite de e-mails.
 

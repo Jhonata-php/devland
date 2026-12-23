@@ -4939,4 +4939,10 @@ export const EN: Readonly<Record<string, string>> = {
   "Sua senha atual": "Your current password",
   "Digite a sua senha atual para continuar:": "Type your current password to continue:",
   "Não enviei o e-mail de redefinição: falta o endereço público (entre uma vez como admin ou defina DEVLAND_PUBLIC_URL).": "Reset email not sent: the public address is unknown (sign in once as admin or set DEVLAND_PUBLIC_URL).",
+  "não consegui sair da conta: {0}": "could not sign out of the account: {0}",
+  "conta não encontrada": "account not found",
+  "encerre os agentes desta conta antes de removê-la": "close this account's agents before removing it",
+  "Desativada": "Disabled",
+  "Reativar": "Enable",
+  "Remover a conta {0}? O DevLand sai do login dela; para usar de novo será preciso conectar outra vez. As conversas guardadas ficam.": "Remove the account {0}? DevLand signs out of it; to use it again you will need to connect it again. Saved conversations are kept.",
 };
