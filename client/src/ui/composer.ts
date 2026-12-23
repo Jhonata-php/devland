@@ -393,7 +393,8 @@ export class MessageComposer {
       else this.box.blur();
       return;
     }
-    if (enterSends(e)) {
+    // No telefone não há Shift+Enter: Enter quebra a linha e quem manda é o botão.
+    if (enterSends(e) && !matchMedia('(pointer: coarse)').matches) {
       e.preventDefault();
       void this.send();
     }

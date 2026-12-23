@@ -33,6 +33,8 @@ export interface BrowserRouteDeps {
   devRunner?: DevRunner;
   /** Avisa as páginas para abrir o painel do navegador (o agente abriu uma página). */
   onOpened?: () => void;
+  /** Cloud: libera a porta com login para quem tem a permissão "terminal". */
+  remoteOk?: (req: IncomingMessage) => boolean;
 }
 
 function num(v: unknown, name: string): number {
@@ -86,7 +88,7 @@ export function createBrowserRoutes(deps: BrowserRouteDeps): (req: IncomingMessa
   };
 
   const handle = async (req: IncomingMessage, res: ServerResponse, path: string) => {
-    const problem = ptyRequestProblem(req);
+    const problem = ptyRequestProblem(req, deps.remoteOk);
     if (problem) throw new HttpError(403, tr('o navegador do DevLand só pode ser usado no próprio computador'));
     const method = req.method ?? 'GET';
     const url = new URL(req.url ?? '/', 'http://x');

@@ -6,6 +6,7 @@ import { ROLES } from '../../../shared/roles';
 import { funcChip, roleLabel, roleOf } from './roles';
 import type { AgentInfo, RoomInfo, TerminalEntry } from '../../../shared/types';
 import { tr } from '../../../shared/i18n';
+import { actionLook } from './chat-actions';
 import type { UiComponent, UiContext } from './context';
 import { PermissionCard } from './permission';
 import { MessageComposer } from './composer';
@@ -301,15 +302,20 @@ export class ChatsView implements UiComponent {
       g = h('details', { class: 'ui-chats__tools' }, h('summary'));
       frag.append(g);
     }
-    g.append(h('div', { class: 'ui-chats__tool', text: `⚙ ${title}` }));
+    g.append(actionRow(title));
     const n = g.childElementCount - 1;
-    setText(g.firstElementChild as HTMLElement, n === 1 ? `⚙ ${title}` : tr('⚙ {0} ações · {1}', [n, title]));
+    const look = actionLook(title);
+    (g.firstElementChild as HTMLElement).replaceChildren(
+      h('i', { class: 'ui-chats__act-icon', text: look.icon, attrs: { 'aria-hidden': 'true' } }),
+      h('span', { class: 'ui-chats__act-sum' },
+        h('b', { text: n === 1 ? look.label : tr('{0} ações', [n]) }),
+        h('small', { text: n === 1 ? look.detail : `${look.label} ${look.detail}`.trim() })));
   }
 
   private bubble(e: TerminalEntry): HTMLElement | null {
     const role = chatRole(e);
     if (!role) return null;
-    if (role === 'tool' && e.kind === 'tool') return h('div', { class: 'ui-chats__tool', text: `⚙ ${e.title}` });
+    if (role === 'tool' && e.kind === 'tool') return actionRow(e.title);
     if (role === 'note' && e.kind === 'system') return h('div', { class: 'ui-chats__sys', text: e.text });
     if ((role === 'me' || role === 'agent') && (e.kind === 'user' || e.kind === 'assistant')) {
       // Texto vazio (só ferramentas no turno) deixava uma faixa em branco entre as mensagens.
@@ -424,4 +430,14 @@ export class ChatsView implements UiComponent {
       }),
     );
   }
+}
+
+/** Uma ação do agente: ícone, o que fez e sobre o quê (toque na linha para ver o texto inteiro). */
+function actionRow(title: string): HTMLElement {
+  const look = actionLook(title);
+  const row = h('button', { class: 'ui-chats__tool', type: 'button', title, on: { click: () => row.classList.toggle('is-open') } },
+    h('i', { class: 'ui-chats__act-icon', text: look.icon, attrs: { 'aria-hidden': 'true' } }),
+    h('b', { text: look.label }),
+    h('code', { text: look.detail }));
+  return row;
 }

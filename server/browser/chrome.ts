@@ -67,8 +67,17 @@ export interface LaunchedBrowser {
   wsUrl: string;
 }
 
-export function launchBrowser(bin: string, profileDir: string, timeoutMs = 20_000): Promise<LaunchedBrowser> {
-  mkdirSync(profileDir, { recursive: true });
+/** Cloud: o navegador roda como o usuário dos agentes (nunca como root) e sem herdar os segredos do servidor. */
+export interface BrowserRunAs {
+  uid: number;
+  gid: number;
+  home: string;
+}
+
+export function launchBrowser(bin: string, profileDir: string, runAs?: BrowserRunAs, timeoutMs = 30_000): Promise<LaunchedBrowser> {
+  // Com outro usuário, o próprio Chrome cria o perfil: o servidor (root) não mexe numa pasta que os agentes controlam
+  // (um link simbólico ali faria o root criar ou mudar o dono de arquivos de fora).
+  if (!runAs) mkdirSync(profileDir, { recursive: true });
   const shell = /headless-shell/.test(bin);
   const args = [
     ...(shell ? [] : ['--headless=new']),
@@ -82,10 +91,13 @@ export function launchBrowser(bin: string, profileDir: string, timeoutMs = 20_00
     '--hide-scrollbars',
     '--mute-audio',
     '--window-size=1280,800',
+    // No container não há o isolamento do Chrome (sem user namespaces) e o /dev/shm é pequeno.
+    ...(runAs ? ['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu'] : []),
     'about:blank',
   ];
   return new Promise((resolve, reject) => {
-    const proc = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    const env = runAs ? { PATH: process.env.PATH, LANG: process.env.LANG, TZ: process.env.TZ, HOME: runAs.home } : undefined;
+    const proc = spawn(bin, args, { stdio: ['ignore', 'ignore', 'pipe'], ...(runAs ? { uid: runAs.uid, gid: runAs.gid, env } : {}) });
     let buf = '';
     const timer = setTimeout(() => {
       proc.kill();

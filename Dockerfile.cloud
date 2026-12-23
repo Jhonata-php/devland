@@ -46,6 +46,7 @@ FROM node:24-bookworm-slim AS runtime
 RUN apt-get update \
   && apt-get install -y --no-install-recommends git ca-certificates curl openssh-client tzdata ripgrep jq less procps \
      python3 python3-pip python3-venv make g++ unzip tini gh ffmpeg libgomp1 \
+     chromium fonts-liberation fonts-noto-color-emoji \
   && rm -rf /var/lib/apt/lists/*
 
 # Os CLIs dos agentes. ponytail: versões sem fixar; fixe com --build-arg quando precisar repetir um build.

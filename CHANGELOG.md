@@ -11,6 +11,16 @@ do meio (0.**3**.0).
 ## [Não lançado]
 
 ### Novo
+- **Navegador do DevLand na nuvem.** A Prévia no Cloud passa a ser um navegador de verdade (Chromium na imagem): quem tem a permissão de terminal vê, clica e digita no site do projeto, e os agentes usam as mesmas abas.
+
+### Mudado
+- **Ações na conversa.** Cada ação aparece com ícone e nome simples (Comando, Leu, Editou…), agrupadas num cartão que abre com um toque.
+- **Visual do painel.** Cores em camadas, botão principal verde, cartões e abas mais legíveis; a Visão geral mostra primeiro quem precisa de você e os agentes, e esconde gráficos vazios; no celular, conversas com título, avisos acima das abas e menus inteiros.
+
+### Corrigido
+- **Celular.** "Responder" no aviso abre a conversa; fechar a conversa volta para a página anterior; Enter quebra a linha (o botão envia).
+
+### Novo
 - **Desativar e remover contas (Cloud).** Na página Contas, o admin pode desativar uma conta (ela não recebe agentes novos), reativar ou remover (o DevLand sai do login; as conversas guardadas ficam).
 
 ### Segurança

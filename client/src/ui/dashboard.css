@@ -1271,3 +1271,117 @@ html.is-panel .ui-root .ui-toast { max-width: 100%; box-sizing: border-box; }
 .dash-ai-api__calls li.is-err { background: rgba(255, 90, 80, 0.14); }
 
 .dash-account__act { display: flex; gap: 8px; justify-content: flex-end; }
+
+/* ---------- acabamento 2026: superfícies em camadas, hierarquia e celular ---------- */
+.dash { --d-bg: #0d0e0f; --d-side: #111214; --d-card: #16181a; --d-card2: #1d2023; --d-line: rgba(255, 255, 255, 0.075); --d-line2: rgba(255, 255, 255, 0.13); --d-txt: #f1f2f3; --d-mut: #969ba1; font-size: 14.5px; }
+.dash-card, .dash-stat { border-radius: 16px; box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 8px 24px -18px rgba(0, 0, 0, 0.8); }
+.dash-btn { border-radius: 10px; }
+.dash .dash-btn--primary { background: var(--d-acc); color: var(--d-acc-ink); font-weight: 650; }
+.dash .dash-btn--primary:hover { background: #6ee79b; }
+.dash-nav__item { padding: 9px 12px; border-radius: 10px; font-weight: 500; }
+.dash-nav__item.is-on { background: rgba(74, 222, 128, 0.12); }
+.dash-head h1 { font-size: clamp(24px, 2.4vw, 32px); letter-spacing: -0.025em; }
+.dash-live { min-width: max-content; }
+.dash.is-home .dash-quota { display: none; }
+.dash-stat { position: relative; overflow: hidden; }
+.dash-stat::before { content: ''; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: 0 3px 3px 0; background: var(--d-line2); }
+.dash-stat.is-live::before { background: var(--d-acc); }
+.dash-stat.is-warn::before { background: var(--d-warn); }
+.dash-list { gap: 4px; }
+.dash-agent { padding: 12px; border-radius: 12px; }
+.dash-agent__top b { font-size: 15px; }
+.dash-account { display: flex; flex-direction: column; gap: 14px; }
+.dash-account__act { border-top: 1px solid var(--d-line); padding-top: 12px; }
+html.theme-light .dash { --d-bg: #f5f6f7; --d-side: #fff; --d-card: #fff; --d-card2: #f0f2f3; --d-line: rgba(0, 0, 0, 0.08); --d-line2: rgba(0, 0, 0, 0.14); --d-txt: #15181b; --d-mut: #676d74; --d-acc: #15803d; --d-acc-ink: #fff; }
+html.theme-light .dash .dash-btn--primary:hover { background: #166534; }
+html.is-panel.dash-on-chats .ui-chats, html.is-panel.dash-on-chats .ui-chats__head { background: #0d0e0f; }
+html .ui-chats__item { border-radius: 16px; background: #16181a; }
+
+@media (max-width: 900px) {
+  .dash-top, .dash.is-map .dash-top { background: #0d0e0f !important; }
+  .dash-top .dash-btn { width: 40px; height: 40px; border-radius: 12px; background: var(--d-card); }
+  .dash-page { padding: 16px 14px 32px; gap: 14px; }
+  .dash-head { gap: 10px; margin-bottom: 0; }
+  .dash-head p { margin-top: 4px; font-size: 14px; }
+  .dash-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .dash-stat { padding: 12px 14px; }
+  .dash-stat b { font-size: 26px; }
+  .dash-card { padding: 14px; }
+  .dash-btn, .dash-link { min-height: 36px; }
+  .dash-tabs { padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); gap: 2px; background: #111214; }
+  .dash-tab { padding: 6px 0 5px; border-radius: 12px; font-size: 11.5px; }
+  .dash-tab.is-on { background: rgba(74, 222, 128, 0.12); color: var(--d-acc); }
+  .dash-tab i, .dash-tab i svg { width: 20px; height: 20px; }
+  html.is-panel.dash-on-chats .ui-chats { bottom: calc(64px + env(safe-area-inset-bottom)); }
+  /* A lista de conversas ganha o título de volta. */
+  html.is-panel.dash-on-chats .ui-chats__screen--list > .ui-chats__head { display: flex; }
+  html.is-panel.dash-on-chats .ui-chats__screen--list > .ui-chats__head .ui-icon-btn { display: none; }
+  html.is-panel.dash-on-chats .ui-chats__list { padding-top: 12px; }
+  /* Avisos acima das abas: por cima delas, engoliam os toques. */
+  html.is-panel .ui-root .ui-toasts { bottom: calc(76px + env(safe-area-inset-bottom)) !important; }
+  /* Cabeçalho da conversa em duas linhas: nome e status inteiros em cima, ferramentas embaixo. */
+  html.is-panel .ui-chats__head { flex-wrap: wrap; }
+  html.is-panel .ui-chats__head .ui-ctools { order: 9; width: 100%; margin: 6px 0 0; justify-content: flex-start; }
+  html.is-panel .ui-chats__head .ui-ctools ~ .ui-icon-btn { margin-left: auto; }
+  html.is-panel .ui-chats__head :has(> .ui-chats__title) { flex: 1; min-width: 0; }
+  /* Menus de modelo e de envio: a partir da borda da tela, não do botão (saíam cortados). */
+  html.is-panel .ui-ctool__menu { position: fixed; left: 8px; right: 8px; top: auto; bottom: calc(76px + env(safe-area-inset-bottom)); width: auto; max-width: none; max-height: 60dvh; overflow-y: auto; }
+}
+
+/* ---------- conversa no painel: leitura limpa, sem cara de terminal ---------- */
+html.is-panel .ui-chats__head { gap: 12px; padding-left: 14px; padding-right: 14px; }
+html.is-panel .ui-chats__title { font-size: 16.5px; letter-spacing: -0.01em; }
+html.is-panel .ui-chats__head .ui-icon-btn { width: 36px; height: 36px; border: 0; border-radius: 12px; background: rgba(255, 255, 255, 0.06); box-shadow: none; }
+html.is-panel .ui-chats__head .ui-ctool { height: 30px; border-radius: 99px; background: transparent; font-size: 12.5px; }
+html.is-panel .ui-chats__msgs { gap: 10px; padding-top: 16px; padding-bottom: 12px; }
+html.is-panel .ui-chats__bubble { max-width: 88%; font-size: 15.5px; line-height: 1.55; }
+html.is-panel .ui-chats__bubble--me { padding: 10px 14px 7px; border-radius: 20px 20px 6px 20px; background: #1f3d2c !important; color: #eafff1 !important; }
+/* A resposta do agente ocupa a largura toda, sem balão: texto longo e código ficam legíveis. */
+html.is-panel .ui-chats__bubble--agent { max-width: 100%; width: 100%; padding: 2px 2px 0; border: 0; background: none; }
+html.is-panel .ui-chats__bubble--agent pre { padding: 12px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, 0.09); background: #111315; }
+html.is-panel .ui-chats__bubble--agent .ui-chats__time { text-align: left; }
+html.is-panel .ui-chats__time { margin-top: 4px; font-size: 10.5px; opacity: 0.45; }
+html.is-panel .ui-chats__sys { padding: 0; background: none; font-size: 11.5px; opacity: 0.75; }
+html.is-panel .ui-chats__composer { padding: 10px 10px 10px; border-top: 0; background: transparent; }
+html.theme-light.is-panel .ui-chats__bubble--me { background: #dcf3e3 !important; color: #10261a !important; }
+html.theme-light.is-panel .ui-chats__bubble--agent pre { background: #f0f2f3; border-color: rgba(0, 0, 0, 0.08); }
+html.theme-light.is-panel .ui-chats__head .ui-icon-btn { background: rgba(0, 0, 0, 0.05); }
+
+/* ---------- demais páginas do painel ---------- */
+.dash-page :is(input, select, textarea) { min-height: 40px; border-radius: 12px; }
+.dash-head { padding-bottom: 2px; }
+.dash-head p { max-width: 62ch; }
+.dash-empty { border-style: dashed; }
+.dash-card h2 { font-size: 15.5px; letter-spacing: -0.01em; }
+@media (max-width: 900px) {
+  .dash-head { align-items: stretch; flex-direction: column; }
+  .dash-head__act:empty { display: none; }
+  .dash-head__act .dash-btn { flex: 1; min-height: 44px; }
+  .dash-grid { grid-template-columns: minmax(0, 1fr); }
+  .dash-account__act .dash-btn { flex: 1; min-height: 40px; }
+  .dash-card__head { flex-wrap: wrap; }
+  .dash-page :is(input, select, textarea) { font-size: 16px; }
+}
+html.is-panel .ui-chats__composer .ui-msg__send { width: 40px; height: 40px; border-radius: 50%; border: 0; background: var(--d-acc, #4ade80); color: #06210f; }
+
+/* ---------- ações do agente: um cartão que resume e abre numa lista ---------- */
+html .ui-root .ui-chats__msgs .ui-chats__tools { align-self: stretch; flex: none; max-width: 100%; margin: 0; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; background: rgba(255, 255, 255, 0.03); overflow: hidden; }
+html .ui-root .ui-chats__msgs .ui-chats__tools > summary { display: flex; align-items: center; gap: 10px; max-width: 100%; padding: 9px 12px; border: 0; border-radius: 0; background: none; font: 13px/1.35 var(--font-ui); white-space: nowrap; cursor: pointer; list-style: none; }
+html .ui-root .ui-chats__tools > summary::after { content: '›'; margin-left: auto; font-size: 18px; line-height: 1; color: #969ba1; transition: transform 0.15s; }
+html .ui-root .ui-chats__tools[open] > summary::after { transform: rotate(90deg); }
+html .ui-root .ui-chats__act-sum { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+html .ui-root .ui-chats__act-sum b { font-weight: 600; color: var(--ui-text, #f1f2f3); }
+html .ui-root .ui-chats__act-sum small { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12.5px; color: #969ba1; }
+html .ui-root .ui-chats__act-icon { flex: none; width: 22px; font-style: normal; font-size: 14px; text-align: center; }
+html .ui-root .ui-chats__msgs .ui-chats__tool { display: flex; flex: none; align-items: center; gap: 10px; width: 100%; max-width: 100%; margin: 0; padding: 8px 12px; border: 0; border-radius: 0; background: none; color: #969ba1; font: 13px/1.4 var(--font-ui); text-align: left; white-space: nowrap; cursor: pointer; }
+html .ui-root .ui-chats__msgs .ui-chats__tools > .ui-chats__tool { border-top: 1px solid rgba(255, 255, 255, 0.06); }
+html .ui-root .ui-chats__tool b { flex: none; font-weight: 600; color: var(--ui-text, #f1f2f3); }
+html .ui-root .ui-chats__tool code { min-width: 0; overflow: hidden; text-overflow: ellipsis; background: none; padding: 0; font: 12px/1.45 ui-monospace, 'SF Mono', Menlo, monospace; color: inherit; }
+html .ui-root .ui-chats__tool.is-open { align-items: flex-start; white-space: normal; }
+html .ui-root .ui-chats__tool.is-open code { overflow-wrap: anywhere; white-space: pre-wrap; }
+/* Ação sozinha (fora de um grupo) também vira cartão. */
+html .ui-root .ui-chats__msgs > .ui-chats__tool { border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; background: rgba(255, 255, 255, 0.03); }
+html.theme-light .ui-root :is(.ui-chats__msgs .ui-chats__tools, .ui-chats__msgs > .ui-chats__tool) { border-color: rgba(0, 0, 0, 0.1); background: rgba(0, 0, 0, 0.025); }
+/* Uma ação só: o próprio cartão mostra o texto inteiro ao abrir, sem repetir a linha. */
+html .ui-root .ui-chats__msgs .ui-chats__tools:has(> .ui-chats__tool:only-of-type) > .ui-chats__tool { display: none; }
+html .ui-root .ui-chats__tools[open]:has(> .ui-chats__tool:only-of-type) .ui-chats__act-sum small { white-space: normal; overflow-wrap: anywhere; }

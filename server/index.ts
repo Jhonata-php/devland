@@ -785,11 +785,13 @@ const devRunner = new DevRunner({
 });
 process.once('exit', () => devRunner.stopAll());
 // Navegador do DevLand: um Chrome sem janela que a pessoa vê e usa no painel e que os agentes usam pela API (abas, print,
-// clicar, digitar). Só no computador da pessoa (fora do Cloud e do Docker) e com o terminal ligado: abre sites e roda
-// scripts neles. Sem Chrome/Chromium/Brave/Edge instalado, o painel diz o que instalar. DEVLAND_BROWSER=0 desliga.
+// clicar, digitar). Com o terminal ligado e fora do Docker (abre sites e roda scripts neles). No Cloud roda o Chromium
+// da imagem como o usuário dos agentes. Sem navegador instalado, o painel diz o que instalar. DEVLAND_BROWSER=0 desliga.
 const browserFlag = process.env.DEVLAND_BROWSER?.trim();
-const browser = !cloud && !config.inDocker && config.terminal && !(browserFlag && !isTruthy(browserFlag))
-  ? new BrowserService({ profileDir: join(config.dataDir, 'browser-profile'), dataDir: config.dataDir, log: (m) => log.info(m) })
+const browserUser = cloud ? agentRunAs() : undefined;
+// Como root e sem usuário dos agentes não abre: seria um navegador sem isolamento com poder total.
+const browser = !config.inDocker && config.terminal && !(cloud && !browserUser && process.getuid?.() === 0) && !(browserFlag && !isTruthy(browserFlag))
+  ? new BrowserService({ profileDir: browserUser ? join(browserUser.home, '.devland-browser') : join(config.dataDir, 'browser-profile'), dataDir: config.dataDir, runAs: browserUser, log: (m) => log.info(m) })
   : undefined;
 process.once('exit', () => browser?.stop());
 const projectSizes = createProjectSizes();
@@ -839,7 +841,7 @@ const api = createApiHandler({
     }
     office.noticeSystem('preview', 'info', tr('🌐 Abrindo a prévia do site na porta {0}.', [port]), { previewPort: port });
   },
-  browser: browser ? createBrowserRoutes({ browser, devRunner, onOpened: () => office.noticeSystem('browser', 'info', tr('🌐 Um agente abriu uma página no navegador do DevLand.'), { browser: true }) }) : undefined,
+  browser: browser ? createBrowserRoutes({ browser, devRunner, remoteOk: cloud ? (req) => isRemoteRequest(req) && remoteAllows(req, 'terminal') : undefined, onOpened: () => office.noticeSystem('browser', 'info', tr('🌐 Um agente abriu uma página no navegador do DevLand.'), { browser: true }) }) : undefined,
   attachments,
   dictation,
   deliveries,

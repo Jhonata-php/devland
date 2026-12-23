@@ -142,6 +142,8 @@ export class GithubData {
     const labels = d.days.map((x) => dayLabel(x.day));
     const commits = d.days.map((_, i) => d.projects.reduce((n, p) => n + (p.commits[i] ?? 0), 0));
     const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
+    // Gráfico só de zeros ocupa a tela e não diz nada.
+    if (!sum(commits) && !sum(d.days.map((x) => x.tokens)) && !d.tokensByProject?.length) return null;
     const card = (title: string, total: string, sub: string, chart: HTMLElement) =>
       h('section', { class: 'dash-card dash-chartcard' }, h('div', { class: 'dash-card__head' }, h('h2', { text: title }), h('small', { class: 'dash-muted', text: sub })), h('b', { class: 'dash-chartcard__total', text: total }), chart);
     return h('div', { class: 'dash-cols dash-cols--even' },

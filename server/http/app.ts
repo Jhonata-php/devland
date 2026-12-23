@@ -73,7 +73,7 @@ export interface ApiDeps {
    * Ausente = desligado (sem DEVLAND_PTY=1, Docker, sem node-pty ou sem bind local).
    */
   pty?: (req: IncomingMessage, res: ServerResponse, path: string) => void;
-  /** Navegador do DevLand (http/browser.ts); ausente = desligado (Cloud, Docker ou porta exposta). */
+  /** Navegador do DevLand (http/browser.ts); ausente = desligado (Docker ou sem terminal). */
   browser?: (req: IncomingMessage, res: ServerResponse, path: string) => void;
   /**
    * Fonte do Codex ao vivo: recebe os eventos dos hooks do Codex (POST /api/codex/events, server/codex/http.ts). Sem
@@ -527,8 +527,9 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       return true;
     }
     if (path === '/api/browser' || path.startsWith('/api/browser/')) {
-      // Abre sites e roda scripts neles: nunca pela porta remota (a rota confere de novo: só pelo próprio computador).
-      if (isRemote(req)) sendJson(res, 403, { error: tr('o navegador do DevLand só pode ser usado no próprio computador') });
+      // Abre sites e roda scripts neles: pela porta remota só no Cloud (o container é a máquina) e para quem tem a
+      // permissão "terminal" (a rota confere de novo).
+      if (isRemote(req) && !(deps.remote?.isAdmin && trusted(req, 'terminal'))) sendJson(res, 403, { error: tr('o navegador do DevLand só pode ser usado no próprio computador') });
       else if (!deps.browser) sendJson(res, 403, { error: tr('navegador do DevLand desligado') });
       else deps.browser(req, res, path);
       return true;

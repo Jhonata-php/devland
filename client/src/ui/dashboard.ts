@@ -99,6 +99,8 @@ export class Dashboard implements UiComponent {
   /** Link do último convite, quando a instalação não envia e-mail. */
   private inviteLink = '';
   private peopleErr = '';
+  private before: DashPage = 'home';
+  private sawChats = false;
   private me: { name: string; email: string | null; role: string } | null = null;
 
   constructor(private ctx: UiContext, private act: DashActions) {
@@ -274,6 +276,7 @@ export class Dashboard implements UiComponent {
     try {
       localStorage.setItem(PAGE_KEY, page);
     } catch { /* sem armazenamento: só nesta visita */ }
+    if (page === 'chats' && this.page !== 'chats') this.before = this.page;
     if (page !== this.page && (page === 'chats' || this.page === 'chats')) this.act.showChats(page === 'chats');
     this.page = page;
     document.documentElement.classList.toggle('dash-on-chats', page === 'chats');
@@ -291,6 +294,14 @@ export class Dashboard implements UiComponent {
 
   render(): void {
     if (this.el.hidden) return;
+    // ✕ na conversa: volta para a página de antes, em vez de parar numa tela "Conversas fechadas".
+    const chatsOpen = this.page === 'chats' && this.act.chatsOpen();
+    if (this.page === 'chats' && this.sawChats && !chatsOpen) {
+      this.sawChats = false;
+      this.go(this.before);
+    }
+    if (chatsOpen) this.sawChats = true;
+    this.el.classList.toggle('is-home', this.page === 'home');
     const snap = this.ctx.store.snapshot;
     const minute = Math.floor(this.ctx.now() / 30_000);
     // Pessoas não depende do snapshot: redesenhar apagaria o que se digita no convite.
@@ -370,27 +381,31 @@ export class Dashboard implements UiComponent {
     const name = this.me?.name ? `, ${this.me.name.split(' ')[0]}` : '';
     const stat = (label: string, value: string, hint: string, tone = '') => h('div', { class: `dash-stat ${tone}` }, h('span', { text: label }), h('b', { text: value }), h('small', { text: hint }));
     const accounts = this.accounts();
-    return h('div', { class: 'dash-page' },
-      this.header(`${hello}${name}`, tr('Tudo o que os seus agentes estão fazendo agora.')),
+    // A frase de abertura diz o estado de agora, não um texto fixo.
+    const summary = waiting.length
+      ? (waiting.length === 1 ? tr('1 agente está esperando a sua resposta.') : tr('{0} agentes estão esperando a sua resposta.', [waiting.length]))
+      : working ? tr('{0} trabalhando', [working]) : tr('Ninguém trabalhando agora');
+    return h('div', { class: 'dash-page dash-home' },
+      this.header(`${hello}${name}`, summary),
       h('section', { class: 'dash-stats' },
         stat(tr('Trabalhando'), String(working), agents.length === 1 ? tr('1 agente aberto') : tr('{0} agentes abertos', [agents.length]), working ? 'is-live' : ''),
         stat(tr('Precisam de você'), String(waiting.length), waiting.length ? tr('Responda para eles seguirem') : tr('Nada pendente'), waiting.length ? 'is-warn' : ''),
         stat(tr('Tokens das sessões'), formatTokens(tokens), tr('entrada + saída')),
         stat(tr('Linhas escritas'), lines.toLocaleString(), tr('nas sessões abertas'))),
-      this.gh.charts(),
-      h('section', { class: 'dash-more' },
-        h('button', { class: 'dash-btn', type: 'button', on: { click: () => this.go('people') } }, icon(ICONS.hand), h('span', { text: tr('Pessoas') })),
-        h('button', { class: 'dash-btn', type: 'button', on: { click: () => this.go('ai') } }, icon(ICONS.terminal), h('span', { text: tr('IA local') })),
-        h('button', { class: 'dash-btn', type: 'button', on: { click: () => this.go('github') } }, icon(ICONS.browser), h('span', { text: tr('GitHub') })),
-        h('button', { class: 'dash-btn', type: 'button', on: { click: () => this.go('connectors') } }, icon(ICONS.plugin), h('span', { text: tr('Conectores') })),
-        this.pluginsBtn.hidden ? null : h('button', { class: 'dash-btn', type: 'button', on: { click: () => this.go('plugins') } }, icon(ICONS.plugin), h('span', { text: tr('Plugins') }))),
       this.usageAlert(now),
       waiting.length ? h('section', { class: 'dash-card dash-attn' }, h('h2', { text: tr('Precisam de você') }), h('div', { class: 'dash-list' }, ...waiting.map((a) => this.waitingRow(a, now)))) : null,
       h('div', { class: 'dash-cols' },
         h('section', { class: 'dash-card' }, h('div', { class: 'dash-card__head' }, h('h2', { text: tr('Agentes') }), h('button', { class: 'dash-link', type: 'button', text: tr('Ver todos'), on: { click: () => this.go('agents') } })),
           agents.length ? h('div', { class: 'dash-list' }, ...agents.slice().sort((a, b) => b.lastEventAt - a.lastEventAt).slice(0, 6).map((a) => this.agentRow(a, now))) : this.emptyAgents()),
         h('section', { class: 'dash-card' }, h('div', { class: 'dash-card__head' }, h('h2', { text: tr('Uso das contas') }), h('button', { class: 'dash-link', type: 'button', text: tr('Gerenciar'), on: { click: () => this.go('accounts') } })),
-          accounts.length ? h('div', { class: 'dash-usage-list' }, ...accounts.map((a) => this.usageMini(a, now))) : h('p', { class: 'dash-muted', text: tr('Nenhuma conta encontrada ainda.') }))));
+          accounts.length ? h('div', { class: 'dash-usage-list' }, ...accounts.map((a) => this.usageMini(a, now))) : h('p', { class: 'dash-muted', text: tr('Nenhuma conta encontrada ainda.') }))),
+      this.gh.charts(),
+      h('section', { class: 'dash-more' },
+        h('button', { class: 'dash-btn', type: 'button', on: { click: () => this.go('people') } }, icon(ICONS.hand), h('span', { text: tr('Pessoas') })),
+        h('button', { class: 'dash-btn', type: 'button', on: { click: () => this.go('ai') } }, icon(ICONS.terminal), h('span', { text: tr('IA local') })),
+        h('button', { class: 'dash-btn', type: 'button', on: { click: () => this.go('github') } }, icon(ICONS.browser), h('span', { text: tr('GitHub') })),
+        h('button', { class: 'dash-btn', type: 'button', on: { click: () => this.go('connectors') } }, icon(ICONS.plugin), h('span', { text: tr('Conectores') })),
+        this.pluginsBtn.hidden ? null : h('button', { class: 'dash-btn', type: 'button', on: { click: () => this.go('plugins') } }, icon(ICONS.plugin), h('span', { text: tr('Plugins') }))));
   }
 
   private agentsPage(): HTMLElement {

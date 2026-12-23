@@ -2,6 +2,7 @@
 // Recebe o OfficeStore (dados) e o WorldApi (canvas) e monta: barra superior com uso por conta,
 // barra lateral, gaveta de detalhes, feed, avisos, configurações, ajuda e estados de carregamento/vazio.
 // DOM incremental: os snapshots (até ~5/s) só marcam a UI como "suja"; tudo é reconciliado uma vez por quadro.
+import { PERMISSION_FOCUS_EVENT } from './permission';
 import { access, onAccessChange } from '../net/access';
 import '@fontsource/pixelify-sans/400.css';
 import '@fontsource/pixelify-sans/500.css';
@@ -383,6 +384,10 @@ export function createUI(root: HTMLElement, store: OfficeStore, world: WorldApi,
   topbar.onSpawnNotice = (text, level) => toasts.push({ id: `spawn-${Date.now()}`, level, text, at: Date.now() });
   const bottomNav = new BottomNav(ctx, () => topbar.toggleSpawn(), chats);
   // Modo Painel (sem o mapa): o mesmo DevLand como plataforma de gestão. prefs.view lembra a escolha.
+  // "Responder" no aviso: no painel a gaveta do escritório não aparece, então abre a conversa do agente.
+  root.addEventListener(PERMISSION_FOCUS_EVENT, (e) => {
+    if (prefs.view === 'panel') dashboard.openChat((e as CustomEvent<string>).detail);
+  });
   const dashboard = new Dashboard(ctx, {
     openChat: (id) => chats.openChat(id),
     showChats: (on) => (on ? chats.show() : chats.close()),

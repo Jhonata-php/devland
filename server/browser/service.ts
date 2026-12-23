@@ -3,7 +3,7 @@
 // ler a página). Os dois veem as mesmas abas, como o navegador do app do Claude.
 import type { ChildProcess } from 'node:child_process';
 import { Cdp } from './cdp';
-import { findBrowser, launchBrowser } from './chrome';
+import { findBrowser, launchBrowser, type BrowserRunAs } from './chrome';
 
 export interface BrowserTab {
   id: string;
@@ -86,6 +86,7 @@ export interface BrowserServiceOptions {
   dataDir: string;
   env?: NodeJS.ProcessEnv;
   log?: (text: string) => void;
+  runAs?: BrowserRunAs;
 }
 
 export class BrowserService {
@@ -330,7 +331,7 @@ export class BrowserService {
     const bin = this.binary;
     if (!bin) return Promise.reject(new BrowserError(503, this.state().reason ?? 'navegador indisponível'));
     this.starting = (async () => {
-      const { proc, wsUrl } = await launchBrowser(bin, this.opts.profileDir);
+      const { proc, wsUrl } = await launchBrowser(bin, this.opts.profileDir, this.opts.runAs);
       this.proc = proc;
       proc.once('exit', () => {
         if (this.proc === proc) this.reset();
