@@ -13,7 +13,12 @@ const LOADERS: Partial<Record<Locale, () => Promise<Readonly<Record<string, stri
 // inset 0 ficam atrás dele. --kb = altura coberta embaixo; o terminal em tela cheia (styles.css) sobe por ela.
 const vv = window.visualViewport;
 if (vv) {
-  const syncKb = () => document.documentElement.style.setProperty('--kb', `${Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop))}px`);
+  const syncKb = () => {
+    const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+    document.documentElement.style.setProperty('--kb', `${kb}px`);
+    // Mais de 80 px cobertos é teclado, não a barra do navegador.
+    document.documentElement.classList.toggle('has-kb', kb > 80);
+  };
   vv.addEventListener('resize', syncKb);
   vv.addEventListener('scroll', syncKb);
   syncKb();

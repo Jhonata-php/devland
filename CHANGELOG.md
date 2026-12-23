@@ -10,6 +10,11 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Melhorado
+
+- **Conversa no celular.** O "voltar" do aparelho vai da conversa para a lista, o teclado não cobre mais a conversa, os botões de permissão ficam à vista e um botão leva às mensagens novas.
+- **Parar** o agente pela conversa e **ver o diff** de cada edição ao tocar nela.
+
 ### Adicionado
 
 - **Apps de iPhone sem Mac (DevLand Cloud).** Peça no chat ("gera o app") e o Claude compila projetos Swift Package e entrega o `.ipa` em Entregas. O arquivo sai sem assinatura (você assina no próprio iPhone); não há prévia da tela e projetos `.xcodeproj` ainda não compilam. Na primeira vez é preciso o Xcode (`.xip`) em `/workspace`.

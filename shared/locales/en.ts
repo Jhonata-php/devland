@@ -4960,4 +4960,7 @@ export const EN: Readonly<Record<string, string>> = {
   "✓ Todos os repositórios atualizados.": "✓ All repositories are up to date.",
   "no DevLand Cloud, isto só pode ser feito pela tela com login": "In DevLand Cloud, this can only be done from the signed-in screen",
   "algum agente desta conta não encerrou; tente de novo": "an agent of this account did not close; try again",
+  '↓ Mensagens novas': '↓ New messages',
+  'Interrompe o que o agente está fazendo (a conversa continua)': 'Interrupts what the agent is doing (the conversation stays)',
+  'Pedi para o agente parar.': 'Asked the agent to stop.',
 };

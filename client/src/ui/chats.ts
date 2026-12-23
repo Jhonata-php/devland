@@ -7,6 +7,7 @@ import { funcChip, roleLabel, roleOf } from './roles';
 import type { AgentInfo, RoomInfo, TerminalEntry } from '../../../shared/types';
 import { tr } from '../../../shared/i18n';
 import { actionLook } from './chat-actions';
+import { sendPtyInput } from './ptyapi';
 import type { UiComponent, UiContext } from './context';
 import { PermissionCard } from './permission';
 import { MessageComposer } from './composer';
@@ -16,7 +17,7 @@ import { h, setHidden, setText } from './dom';
 import { relativeTime } from './format';
 import { renderMarkdown } from './markdown';
 import { activityFallback, isPresent, statusLabel } from './model';
-import { parseAppend, parseInit, terminalUrl } from './terminal';
+import { diffLineKind, parseAppend, parseInit, showToolInput, terminalUrl } from './terminal';
 
 /** EventSource.CLOSED (como no terminal). */
 const ES_CLOSED = 2;
@@ -65,6 +66,8 @@ export function chatRole(e: TerminalEntry): 'me' | 'agent' | 'note' | 'tool' | n
   }
 }
 
+type ToolEntry = Extract<TerminalEntry, { kind: 'tool' }>;
+
 /** Mensagem mandada que ainda não apareceu na conversa (o agente ocupado só a lê quando termina o turno). */
 export interface Queued {
   text: string;
@@ -105,6 +108,10 @@ export class ChatsView implements UiComponent {
   private retries = 0;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private stick = true;
+  /** Entradas do histórico do navegador que as conversas empilharam (1 = lista, 2 = conversa): o "voltar" do celular. */
+  private depth = 0;
+  private readonly newer: HTMLElement;
+  private readonly stop: HTMLButtonElement;
   private lastListKey = '';
   private readonly perm: PermissionCard;
   private readonly tools: ChatTools;
@@ -132,10 +139,14 @@ export class ChatsView implements UiComponent {
     this.msgs = h('div', { class: 'ui-chats__msgs', attrs: { role: 'log', 'aria-live': 'polite' } });
     this.msgs.addEventListener('scroll', () => {
       this.stick = this.msgs.scrollHeight - this.msgs.scrollTop - this.msgs.clientHeight < 80;
+      if (this.stick) setHidden(this.newer, true);
     });
+    this.newer = h('button', { class: 'ui-btn ui-btn--accent ui-chats__newer', type: 'button', hidden: true, text: tr('↓ Mensagens novas'), on: { click: () => this.scrollEnd(true) } });
+    this.stop = h('button', { class: 'ui-btn ui-chats__stop', type: 'button', text: tr('Parar'), title: tr('Interrompe o que o agente está fazendo (a conversa continua)'), on: { click: () => void this.interrupt() } }) as HTMLButtonElement;
+    window.addEventListener('popstate', (e) => this.onBack((e.state as { dlChats?: number } | null)?.dlChats ?? 0));
     this.note = h('p', { class: 'ui-chats__note', hidden: true });
     this.handoff = h('div', { class: 'ui-chats__handoff', hidden: true });
-    this.typing = h('div', { class: 'ui-chats__typing', hidden: true, attrs: { 'aria-hidden': 'true' } }, h('div', { class: 'ui-chats__typing-pill' }, h('i'), h('i'), h('i'), h('span', { text: tr('Trabalhando…') })));
+    this.typing = h('div', { class: 'ui-chats__typing', hidden: true }, h('div', { class: 'ui-chats__typing-pill', attrs: { 'aria-hidden': 'true' } }, h('i'), h('i'), h('i'), h('span', { text: tr('Trabalhando…') })), this.stop);
     this.composer = new MessageComposer(ctx, 'terminal');
     this.queueEl = h('div', { class: 'ui-chats__queue', hidden: true, attrs: { 'aria-live': 'polite' } });
     this.composer.onSent = (id, text) => {
@@ -160,6 +171,7 @@ export class ChatsView implements UiComponent {
         h('button', { class: 'ui-icon-btn ui-icon-btn--sm', type: 'button', text: '✕', attrs: { 'aria-label': tr('Fechar') }, on: { click: () => this.close() } }),
       ),
       this.msgs,
+      this.newer,
       this.handoff,
       this.queueEl,
       this.typing,
@@ -186,11 +198,29 @@ export class ChatsView implements UiComponent {
     this.ctx.invalidate();
   }
 
+  /** Botão "voltar" do aparelho: da conversa para a lista, da lista para o escritório, sem sair do app. */
+  private onBack(depth: number): void {
+    this.depth = depth;
+    const level = !this.open ? 0 : this.current ? 2 : 1;
+    if (depth >= level) return;
+    if (depth === 0) this.close();
+    else this.showList();
+  }
+
+  private syncHistory(level: number): void {
+    while (this.depth < level) history.pushState({ dlChats: ++this.depth }, '');
+    if (this.depth > level) {
+      history.go(level - this.depth);
+      this.depth = level;
+    }
+  }
+
   close(): void {
     this.open = false;
     this.disconnect();
     this.current = null;
     setHidden(this.el, true);
+    this.syncHistory(0);
     this.ctx.invalidate();
   }
 
@@ -200,6 +230,7 @@ export class ChatsView implements UiComponent {
     this.lastListKey = '';
     setHidden(this.listEl, false);
     setHidden(this.threadEl, true);
+    this.syncHistory(1);
     this.render();
   }
 
@@ -214,6 +245,8 @@ export class ChatsView implements UiComponent {
     this.userTexts = [];
     this.msgs.replaceChildren();
     this.stick = true;
+    setHidden(this.newer, true);
+    this.syncHistory(2);
     this.connect(false);
     this.render();
   }
@@ -252,7 +285,9 @@ export class ChatsView implements UiComponent {
     });
     es.addEventListener('append', (ev) => {
       if (this.source !== es) return;
+      const before = this.entries.length;
       this.add(parseAppend((ev as MessageEvent).data));
+      if (!this.stick && this.entries.length > before) setHidden(this.newer, false);
       this.scrollEnd(false);
     });
     es.addEventListener('error', () => {
@@ -283,7 +318,7 @@ export class ChatsView implements UiComponent {
       if (e.kind === 'assistant' && e.text.trim()) this.lastAgentText = e.text;
       if (e.kind === 'user') this.userTexts.push(e.text);
       if (e.kind === 'tool') {
-        this.addTool(frag, e.title);
+        this.addTool(frag, e);
         continue;
       }
       const node = this.bubble(e);
@@ -295,14 +330,15 @@ export class ChatsView implements UiComponent {
   }
 
   /** Ferramentas seguidas viram UMA linha ("⚙ 7 ações · …") que abre para a lista, em vez de um paredão de linhas. */
-  private addTool(frag: DocumentFragment, title: string): void {
+  private addTool(frag: DocumentFragment, entry: ToolEntry): void {
+    const { title } = entry;
     const last = (frag.lastElementChild ?? this.msgs.lastElementChild) as HTMLElement | null;
     let g = last?.classList.contains('ui-chats__tools') ? last : null;
     if (!g) {
       g = h('details', { class: 'ui-chats__tools' }, h('summary'));
       frag.append(g);
     }
-    g.append(actionRow(title));
+    g.append(actionRow(entry));
     const n = g.childElementCount - 1;
     const look = actionLook(title);
     (g.firstElementChild as HTMLElement).replaceChildren(
@@ -315,7 +351,7 @@ export class ChatsView implements UiComponent {
   private bubble(e: TerminalEntry): HTMLElement | null {
     const role = chatRole(e);
     if (!role) return null;
-    if (role === 'tool' && e.kind === 'tool') return actionRow(e.title);
+    if (role === 'tool' && e.kind === 'tool') return actionRow(e);
     if (role === 'note' && e.kind === 'system') return h('div', { class: 'ui-chats__sys', text: e.text });
     if ((role === 'me' || role === 'agent') && (e.kind === 'user' || e.kind === 'assistant')) {
       // Texto vazio (só ferramentas no turno) deixava uma faixa em branco entre as mensagens.
@@ -380,8 +416,24 @@ export class ChatsView implements UiComponent {
     );
   }
 
+  /** Esc no terminal do agente: para o que ele está fazendo sem encerrar a sessão. */
+  private async interrupt(): Promise<void> {
+    const pty = this.current ? this.hooks.ptyOf(this.current) : undefined;
+    if (!pty) return;
+    this.stop.disabled = true;
+    try {
+      await sendPtyInput(pty.id, '\x1b');
+      this.ctx.announce(tr('Pedi para o agente parar.'));
+    } catch (err) {
+      this.ctx.announce((err as Error).message);
+    } finally {
+      this.stop.disabled = false;
+    }
+  }
+
   private scrollEnd(force: boolean): void {
     if (!force && !this.stick) return;
+    if (force) setHidden(this.newer, true);
     requestAnimationFrame(() => {
       this.msgs.scrollTop = this.msgs.scrollHeight;
     });
@@ -397,6 +449,7 @@ export class ChatsView implements UiComponent {
       const fr = a && roleOf(a, snap?.rooms);
       setText(this.sub, a ? `${statusLabel(a.status)} · ${snap?.rooms.find((r) => r.id === a.roomId)?.name ?? ''}${fr ? ` · ${ROLES[fr].icon} ${roleLabel(fr)}` : ''}` : tr('saiu do escritório'));
       setHidden(this.typing, a?.status !== 'working');
+      setHidden(this.stop, !a || !this.hooks.ptyOf(a.id));
       this.renderQueue();
       this.renderHandoff(a, snap?.rooms ?? []);
       this.tools.update(a, a ? snap?.rooms.find((r) => r.id === a.roomId)?.path : undefined);
@@ -432,12 +485,22 @@ export class ChatsView implements UiComponent {
   }
 }
 
-/** Uma ação do agente: ícone, o que fez e sobre o quê (toque na linha para ver o texto inteiro). */
-function actionRow(title: string): HTMLElement {
-  const look = actionLook(title);
-  const row = h('button', { class: 'ui-chats__tool', type: 'button', title, on: { click: () => row.classList.toggle('is-open') } },
+/** Uma ação do agente: ícone, o que fez e sobre o quê. Tocar abre o que foi (o diff de uma edição, o comando inteiro). */
+function actionRow(entry: ToolEntry): HTMLElement {
+  const look = actionLook(entry.title);
+  let detail: HTMLElement | null = null;
+  const row = h('button', { class: 'ui-chats__tool', type: 'button', title: entry.title, attrs: { 'aria-expanded': 'false' } },
     h('i', { class: 'ui-chats__act-icon', text: look.icon, attrs: { 'aria-hidden': 'true' } }),
     h('b', { text: look.label }),
     h('code', { text: look.detail }));
-  return row;
+  const box = h('div', { class: 'ui-chats__action' }, row);
+  row.addEventListener('click', () => {
+    row.setAttribute('aria-expanded', String(row.classList.toggle('is-open')));
+    if (!detail && showToolInput(entry)) {
+      const diff = entry.inputKind === 'diff';
+      detail = h('pre', { class: 'ui-chats__input' }, ...(diff ? entry.input!.split('\n').map((l) => h('span', { class: `ui-chats__dl is-${diffLineKind(l)}`, text: l || ' ' })) : [entry.input!]));
+      box.append(detail);
+    } else if (detail) setHidden(detail, !detail.hidden);
+  });
+  return box;
 }
