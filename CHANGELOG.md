@@ -14,6 +14,9 @@ do meio (0.**3**.0).
 
 - **Conversa no celular.** O "voltar" do aparelho vai da conversa para a lista, o teclado não cobre mais a conversa, os botões de permissão ficam à vista e um botão leva às mensagens novas.
 - **Parar** o agente pela conversa e **ver o diff** de cada edição ao tocar nela.
+- **Contas:** agora dá para renomear cada conta, e conectar ou remover uma conta tem animação.
+- **Puxar (GitHub):** mostra o motivo de cada repositório que não atualizou, com um atalho para abrir um agente nele.
+- **Uso da conta:** aparece assim que a conta do Claude conecta, sem precisar abrir um agente.
 
 ### Adicionado
 

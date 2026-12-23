@@ -102,6 +102,13 @@ export class Dashboard implements UiComponent {
   private before: DashPage = 'home';
   private sawChats = false;
   private me: { name: string; email: string | null; role: string } | null = null;
+  /** Conta com o nome em edição e o que já foi digitado. */
+  private renaming: { id: string; text: string } | null = null;
+  /** Contas saindo: esperando o servidor ('wait') ou fazendo a animação de saída ('out'). */
+  private readonly leaving = new Map<string, { account: AccountInfo; since?: number }>();
+  /** Contas já vistas (null = a página ainda não foi desenhada) e quando as novas apareceram. */
+  private seen: Set<string> | null = null;
+  private readonly fresh = new Map<string, number>();
 
   constructor(private ctx: UiContext, private act: DashActions) {
     const collapse = h('button', { class: 'dash-collapse', type: 'button', title: tr('Recolher o menu'), attrs: { 'aria-label': tr('Recolher o menu') }, on: { click: () => this.setCollapsed(!this.el.classList.contains('is-collapsed')) } }, icon(ICONS.sidebar));
@@ -305,7 +312,7 @@ export class Dashboard implements UiComponent {
     const snap = this.ctx.store.snapshot;
     const minute = Math.floor(this.ctx.now() / 30_000);
     // Pessoas não depende do snapshot: redesenhar apagaria o que se digita no convite.
-    const key = `${this.page}|${this.page === 'people' ? 0 : snap?.rev ?? -1}|${minute}|${access().admin}|${access().cloud}|${this.people ? this.people.users.length : -1}|${this.peopleErr}|${this.inviteLink}|${this.me?.name}|${this.act.chatsOpen()}|${this.ai.key()}|${this.page === 'connectors' ? this.mcp.key() : this.page === 'plugins' ? this.plugins.key() : ''}|${this.page === 'home' || this.page === 'github' ? this.gh.key() : ''}`;
+    const key = `${this.page}|${this.page === 'people' ? 0 : snap?.rev ?? -1}|${minute}|${access().admin}|${access().cloud}|${this.people ? this.people.users.length : -1}|${this.peopleErr}|${this.inviteLink}|${this.renaming?.id}|${[...this.leaving].map(([id, l]) => `${id}:${!!l.since}`)}|${!!document.querySelector('.cw:not([hidden])')}|${this.me?.name}|${this.act.chatsOpen()}|${this.ai.key()}|${this.page === 'connectors' ? this.mcp.key() : this.page === 'plugins' ? this.plugins.key() : ''}|${this.page === 'home' || this.page === 'github' ? this.gh.key() : ''}`;
     if (key === this.lastKey) return;
     // Alguém digitando na página (convite, pergunta à IA): não redesenha por baixo dele.
     const focus = document.activeElement;
@@ -423,6 +430,13 @@ export class Dashboard implements UiComponent {
     const snap = this.ctx.store.snapshot;
     const now = this.ctx.now();
     const accounts = this.accounts();
+    // Conta nova entra com animação; com a janela de conectar aberta por cima, espera ela fechar.
+    if (snap && !document.querySelector('.cw:not([hidden])')) {
+      if (this.seen) for (const a of accounts) if (!this.seen.has(a.id)) this.fresh.set(a.id, Date.now());
+      this.seen = new Set(accounts.map((a) => a.id));
+    }
+    // A que está saindo continua na tela até a animação acabar.
+    for (const [id, l] of this.leaving) if (!accounts.some((a) => a.id === id)) accounts.push(l.account);
     const agents = this.agents();
     const connect = access().cloud ? h('button', { class: 'dash-btn dash-btn--primary', type: 'button', text: tr('+ Conectar conta'), on: { click: () => this.act.openCloud('contas') } }) : null;
     return h('div', { class: 'dash-page' },
@@ -546,9 +560,14 @@ export class Dashboard implements UiComponent {
 
   private accountCard(a: AccountInfo, open: number, now: number): HTMLElement {
     const u = a.usage;
-    return h('section', { class: 'dash-card dash-account' },
+    const leaving = this.leaving.get(a.id);
+    const born = this.fresh.get(a.id);
+    // A página redesenha a cada mudança: o atraso negativo retoma a animação de onde estava.
+    const since = leaving?.since ?? born;
+    const state = leaving ? (leaving.since ? ' is-gone' : ' is-removing') : born && Date.now() - born < 1800 ? ' is-new' : '';
+    return h('section', { class: `dash-card dash-account${state}`, style: since && state ? `animation-delay:-${Date.now() - since}ms` : '' },
       h('div', { class: 'dash-account__head' }, this.logo(a, true),
-        h('div', { class: 'dash-account__who' }, h('b', { text: a.name }), h('small', { text: a.email ?? a.organization ?? a.configDir })),
+        h('div', { class: 'dash-account__who' }, this.accountName(a), h('small', { text: a.email ?? a.organization ?? a.configDir })),
         a.off ? h('span', { class: 'dash-badge', text: tr('Desativada') }) : a.plan ? h('span', { class: 'dash-badge', text: a.plan }) : null),
       u?.noQuota ? h('p', { class: 'dash-bad', text: tr('Sem cota nem créditos para usar agora.') }) : null,
       u ? h('div', { class: 'dash-bars' }, this.bar(tr('Sessão de 5 horas'), u.fiveHour, now), this.bar(tr('Semana'), u.sevenDay, now), this.bar(tr('Semana · Opus'), u.sevenDayOpus, now))
@@ -557,6 +576,35 @@ export class Dashboard implements UiComponent {
         h('span', { text: open === 1 ? tr('1 sessão aberta') : tr('{0} sessões abertas', [open]) }),
         h('span', { class: 'dash-muted', text: a.usageStatus === 'stale' ? tr('números antigos') : a.usageStatus === 'ok' ? tr('ao vivo') : tr('sem números') })),
       this.accountActions(a));
+  }
+
+  /** Nome da conta; no Cloud, o admin toca no lápis e edita ali mesmo. */
+  private accountName(a: AccountInfo): HTMLElement {
+    if (!access().cloud || !access().admin) return h('b', { text: a.name });
+    const done = (save: boolean) => {
+      const text = this.renaming?.text ?? '';
+      this.renaming = null;
+      (document.activeElement as HTMLElement | null)?.blur();
+      this.lastKey = '';
+      this.ctx.invalidate();
+      if (save && text.trim() !== a.name) void this.sendAccount(a, 'rename', { name: text });
+    };
+    if (this.renaming?.id !== a.id) {
+      return h('span', { class: 'dash-account__name' }, h('b', { text: a.name }), iconButton(ICONS.pencil, tr('Renomear'), () => {
+        this.renaming = { id: a.id, text: a.name };
+        this.lastKey = '';
+        this.ctx.invalidate();
+        setTimeout(() => this.main.querySelector<HTMLInputElement>('.dash-account__edit input')?.select(), 60);
+      }, 'dash-account__pen'));
+    }
+    const input = h('input', { attrs: { type: 'text', maxlength: 40, value: this.renaming.text, 'aria-label': tr('Nome da conta'), placeholder: tr('Vazio volta ao nome automático') },
+      on: { input: (e: Event) => { if (this.renaming) this.renaming.text = (e.target as HTMLInputElement).value; } } });
+    return h('form', { class: 'dash-account__edit', on: {
+      submit: (e) => { e.preventDefault(); done(true); },
+      keydown: (e: Event) => { if ((e as KeyboardEvent).key === 'Escape') done(false); },
+    } }, input,
+      h('button', { class: 'dash-btn dash-btn--primary', type: 'submit', text: tr('Salvar') }),
+      h('button', { class: 'dash-btn', type: 'button', text: tr('Cancelar'), on: { click: () => done(false) } }));
   }
 
   /** Cloud, admin: desativar (não recebe agentes novos), reativar ou remover (sai do login). */
@@ -572,17 +620,33 @@ export class Dashboard implements UiComponent {
   }
 
   private async accountAction(a: AccountInfo, action: 'off' | 'on' | 'remove'): Promise<void> {
-    const name = a.email ?? a.name;
+    const name = a.named ? a.name : a.email ?? a.name;
     const closeAgents = action === 'remove' && a.sessions > 0;
-    if (action === 'remove' && !window.confirm(closeAgents
+    if (action !== 'remove') return void this.sendAccount(a, action);
+    if (this.leaving.has(a.id) || !window.confirm(closeAgents
       ? tr('Remover a conta {0}? Os agentes abertos nela ({1}) serão encerrados e o DevLand sai do login dela. As conversas guardadas ficam.', [name, a.sessions])
       : tr('Remover a conta {0}? O DevLand sai do login dela; para usar de novo será preciso conectar outra vez. As conversas guardadas ficam.', [name]))) return;
+    const redraw = () => { this.lastKey = ''; this.ctx.invalidate(); };
+    this.leaving.set(a.id, { account: a });
+    redraw();
+    const ok = await this.sendAccount(a, action, { closeAgents });
+    if (!ok) this.leaving.delete(a.id);
+    else {
+      this.leaving.set(a.id, { account: a, since: Date.now() });
+      setTimeout(() => { this.leaving.delete(a.id); redraw(); }, 500);
+    }
+    redraw();
+  }
+
+  private async sendAccount(a: AccountInfo, action: 'off' | 'on' | 'remove' | 'rename', extra: { closeAgents?: boolean; name?: string } = {}): Promise<boolean> {
     try {
-      const res = await fetch('/api/cloud/account', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: a.id, action, closeAgents }) });
-      if (!res.ok) window.alert(((await res.json().catch(() => ({}))) as { error?: string }).error ?? tr('Não deu certo.'));
+      const res = await fetch('/api/cloud/account', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: a.id, action, ...extra }) });
+      if (res.ok) return true;
+      window.alert(((await res.json().catch(() => ({}))) as { error?: string }).error ?? tr('Não deu certo.'));
     } catch {
       window.alert(tr('Não deu certo.'));
     }
+    return false;
   }
 
   // ------------------------------------------------------------------ Cloud

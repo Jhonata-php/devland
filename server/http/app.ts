@@ -797,8 +797,16 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
           .then(async (b) => {
             const dir = String((b as { path?: unknown }).path ?? '');
             if (!(deps.projectDirs?.() ?? []).includes(dir)) return sendJson(res, 400, { error: tr('projeto desconhecido') });
-            const ok = await pull(dir);
-            sendJson(res, ok ? 200 : 409, ok ? { ok: true } : { error: tr('Não deu para atualizar: há alterações locais ou a branch divergiu do GitHub.') });
+            const why = await pull(dir);
+            if (!why) return sendJson(res, 200, { ok: true });
+            const error = {
+              upstream: tr('a branch atual não está ligada a uma branch do GitHub'),
+              fetch: tr('não deu para falar com o GitHub (confira a conta conectada e o acesso ao repositório)'),
+              diverged: tr('há commits aqui e no GitHub (as duas versões divergiram)'),
+              dirty: tr('há arquivos alterados sem commit que o GitHub também mudou'),
+              other: tr('o git recusou a atualização'),
+            }[why];
+            sendJson(res, 409, { error });
           })
           .catch((err) => fail(res, err));
       return true;

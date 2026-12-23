@@ -45,8 +45,8 @@ export interface CloudDeps {
   throttle?: LoginThrottle;
   /** Conectar contas pela web (Claude, Codex, GitHub); ausente = recurso desligado. */
   connect?: () => ConnectService | undefined;
-  /** Desativar, reativar ou remover uma conta (Claude/Codex) pelo id dela no escritório. */
-  accountAction?: (id: string, action: 'off' | 'on' | 'remove', closeAgents?: boolean) => Promise<void>;
+  /** Desativar, reativar, renomear ou remover uma conta (Claude/Codex) pelo id dela no escritório. */
+  accountAction?: (id: string, action: 'off' | 'on' | 'remove' | 'rename', closeAgents?: boolean, name?: string) => Promise<void>;
   /** Código de instalação: DEVLAND_SETUP_CODE (a loja do Velix sorteia e mostra em "Credenciais") ou aleatório. */
   setupCode?: string;
   /** Chave da ligação com computadores (Contas → "Seu computador"); ausente = recurso desligado. */
@@ -943,8 +943,8 @@ export function createCloud(deps: CloudDeps): Cloud {
         .then(async (body) => {
           const action = body.action;
           if (me.role !== 'admin') return sendJson(res, 403, { error: tr('só o admin') });
-          if (!deps.accountAction || (action !== 'off' && action !== 'on' && action !== 'remove')) return sendJson(res, 404, { error: tr('não encontrado') });
-          await deps.accountAction(str(body.id), action, body.closeAgents === true);
+          if (!deps.accountAction || (action !== 'off' && action !== 'on' && action !== 'remove' && action !== 'rename')) return sendJson(res, 404, { error: tr('não encontrado') });
+          await deps.accountAction(str(body.id), action, body.closeAgents === true, str(body.name));
           sendJson(res, 200, { ok: true });
         })
         .catch((err: unknown) => {

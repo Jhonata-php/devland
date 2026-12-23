@@ -4964,4 +4964,13 @@ export const ES: Readonly<Record<string, string>> = {
   '↓ Mensagens novas': '↓ Mensajes nuevos',
   'Interrompe o que o agente está fazendo (a conversa continua)': 'Interrumpe lo que el agente está haciendo (la conversación sigue)',
   'Pedi para o agente parar.': 'Le pedí al agente que se detuviera.',
+  "Não atualizados": "Sin actualizar",
+  "Nada foi apagado nem alterado. Um agente pode resolver: abra e peça para atualizar sem perder o que há aqui.": "No se borró ni cambió nada. Un agente puede resolverlo: abre uno y pídele actualizar sin perder lo que hay aquí.",
+  "Nome da conta": "Nombre de la cuenta",
+  "Vazio volta ao nome automático": "Vacío vuelve al nombre automático",
+  "a branch atual não está ligada a uma branch do GitHub": "la rama actual no está vinculada a una rama de GitHub",
+  "não deu para falar com o GitHub (confira a conta conectada e o acesso ao repositório)": "no se pudo hablar con GitHub (revisa la cuenta conectada y el acceso al repositorio)",
+  "há commits aqui e no GitHub (as duas versões divergiram)": "hay commits aquí y en GitHub (las dos versiones divergieron)",
+  "há arquivos alterados sem commit que o GitHub também mudou": "hay archivos modificados sin commit que GitHub también cambió",
+  "o git recusou a atualização": "git rechazó la actualización",
 };

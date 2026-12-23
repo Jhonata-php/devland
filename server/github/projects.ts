@@ -107,9 +107,16 @@ export function refreshRemotes(dirs: readonly string[], now = Date.now(), run: R
   }
 }
 
-/** git pull --ff-only (só avança; nunca faz merge nem perde nada). */
-export async function pull(dir: string, run: Run = slowRun): Promise<boolean> {
-  return (await run('git', ['pull', '--ff-only'], dir)) !== null;
+export type PullFail = 'upstream' | 'fetch' | 'diverged' | 'dirty' | 'other';
+
+/** git pull --ff-only (só avança; nunca faz merge nem perde nada). Se não der, diz o motivo (null = atualizou). */
+export async function pull(dir: string, run: Run = slowRun): Promise<PullFail | null> {
+  if ((await run('git', ['pull', '--ff-only'], dir)) !== null) return null;
+  if ((await run('git', ['rev-parse', '--abbrev-ref', '@{upstream}'], dir)) === null) return 'upstream';
+  if ((await run('git', ['fetch', '--quiet', '--no-tags'], dir)) === null) return 'fetch';
+  const count = async (range: string) => Number((await run('git', ['rev-list', '--count', range], dir))?.trim()) || 0;
+  if ((await count('@{upstream}..HEAD')) && (await count('HEAD..@{upstream}'))) return 'diverged';
+  return (await run('git', ['status', '--porcelain'], dir))?.trim() ? 'dirty' : 'other';
 }
 
 export interface ProjectDetail {

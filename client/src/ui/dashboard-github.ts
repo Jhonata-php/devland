@@ -100,7 +100,7 @@ export class GithubData {
 
   key(): string {
     const d = this.data;
-    return d ? `${d.projects.map((p) => `${p.path}:${p.dirty}:${p.ahead}:${p.behind}:${p.lastCommitAt}`).join(',')}|${d.days.map((x) => x.tokens).join(',')}|${d.github?.login}|${this.msg}|${this.remote?.length}|${this.open}|${[...this.details.keys()].join(',')}` : `-${this.err}`;
+    return d ? `${d.projects.map((p) => `${p.path}:${p.dirty}:${p.ahead}:${p.behind}:${p.lastCommitAt}`).join(',')}|${d.days.map((x) => x.tokens).join(',')}|${d.github?.login}|${this.msg}|${this.failed.map((x) => x.path)}|${this.remote?.length}|${this.open}|${[...this.details.keys()].join(',')}` : `-${this.err}`;
   }
 
   active(on: boolean): void {
@@ -136,20 +136,22 @@ export class GithubData {
   }
 
   private pulling = false;
+  /** Repositórios que o último pull não atualizou, com o motivo de cada um. */
+  private failed: { name: string; path: string; why: string }[] = [];
 
   /** git pull --ff-only em todos os projetos do GitHub, um de cada vez; diz quais não deu. */
   private async pullAll(): Promise<void> {
     if (this.pulling) return;
     this.pulling = true;
     const list = (this.data?.projects ?? []).filter((p) => p.url && p.behind !== null);
-    const failed: string[] = [];
+    this.failed = [];
     for (const [i, p] of list.entries()) {
       this.msg = tr('Puxando {0} de {1}: {2}…', [i + 1, list.length, p.name]);
       this.invalidate();
-      await this.post('/api/dash/pull', { path: p.path }).catch(() => failed.push(p.name));
+      await this.post('/api/dash/pull', { path: p.path }).catch((e: Error) => this.failed.push({ name: p.name, path: p.path, why: e.message }));
     }
     this.pulling = false;
-    this.msg = failed.length ? tr('Não deu para atualizar: {0}. Há alterações locais ou a branch divergiu do GitHub.', [failed.join(', ')]) : tr('✓ Todos os repositórios atualizados.');
+    this.msg = this.failed.length ? '' : tr('✓ Todos os repositórios atualizados.');
     this.invalidate();
     await this.load();
   }
@@ -212,7 +214,8 @@ export class GithubData {
           admin && p.url ? h('button', { class: 'dash-btn', type: 'button', text: tr('Puxar'), title: tr('git pull: traz o que está no GitHub (só avança, nunca faz merge)'), on: { click: () => {
             this.msg = tr('Atualizando {0}…', [p.name]);
             this.invalidate();
-            this.post('/api/dash/pull', { path: p.path }).then(() => (this.msg = tr('{0} atualizado.', [p.name])), (e: Error) => (this.msg = e.message)).finally(() => void this.load());
+            this.failed = this.failed.filter((x) => x.path !== p.path);
+            this.post('/api/dash/pull', { path: p.path }).then(() => (this.msg = tr('{0} atualizado.', [p.name])), (e: Error) => { this.msg = ''; this.failed.push({ name: p.name, path: p.path, why: e.message }); }).finally(() => void this.load());
           } } }) : null)), detail);
     });
     const remote = this.remote ? h('section', { class: 'dash-card' }, h('div', { class: 'dash-card__head' }, h('h2', { text: tr('Repositórios no GitHub') }), h('button', { class: 'dash-link', type: 'button', text: tr('Fechar'), on: { click: () => { this.remote = null; this.invalidate(); } } })),
@@ -229,6 +232,11 @@ export class GithubData {
 
     return h('div', { class: 'dash-page' }, head, account,
       this.msg ? h('p', { class: 'dash-muted', text: this.msg }) : null,
+      this.failed.length ? h('section', { class: 'dash-card' }, h('div', { class: 'dash-card__head' }, h('h2', { text: tr('Não atualizados') }), h('button', { class: 'dash-link', type: 'button', text: tr('Fechar'), on: { click: () => { this.failed = []; this.invalidate(); } } })),
+        h('p', { class: 'dash-muted', text: tr('Nada foi apagado nem alterado. Um agente pode resolver: abra e peça para atualizar sem perder o que há aqui.') }),
+        h('div', { class: 'dash-list' }, ...this.failed.map((x) => h('div', { class: 'dash-agent dash-agent--static' },
+          h('span', { class: 'dash-agent__main' }, h('span', { class: 'dash-agent__top' }, h('b', { text: x.name })), h('span', { class: 'dash-pull-why', text: x.why })),
+          newSession ? h('button', { class: 'dash-btn', type: 'button', text: tr('Abrir agente'), on: { click: () => newSession(x.path) } }) : null)))) : null,
       remote,
       h('section', { class: 'dash-stats' },
         stat(tr('Projetos'), String(d.projects.length), tr('com git nesta máquina')),

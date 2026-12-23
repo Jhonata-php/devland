@@ -378,6 +378,8 @@ export interface AccountInfo {
   short: string;
   /** Nome amigável. Ex.: "Conta C". */
   name: string;
+  /** O nome foi escolhido pela pessoa (Contas → renomear): vale mais que o e-mail nas telas. */
+  named?: boolean;
   email?: string;
   organization?: string;
   /** Plano, quando conhecido (ex.: "Max", "Pro"). */

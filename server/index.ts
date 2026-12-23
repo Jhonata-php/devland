@@ -308,9 +308,10 @@ const viaHttps = (req: http.IncomingMessage) => req.headers['x-forwarded-proto']
 // com a chave que o admin vê em Contas). Precisa dos agentes externos ligados.
 const linkToken = cloudStore && external ? new LinkToken(config.dataDir, process.env.DEVLAND_LINK_TOKEN) : undefined;
 const linkReceiver = linkToken && external ? createLinkReceiver({ token: () => linkToken.get(), live: external }) : undefined;
-const cloud = cloudStore && remoteSessions ? createCloud({ accountAction: async (id, action, closeAgents) => {
+const cloud = cloudStore && remoteSessions ? createCloud({ accountAction: async (id, action, closeAgents, name) => {
       const account = accounts.find(id);
       if (!account || (account.provider !== 'claude' && account.provider !== 'codex')) throw new Error(tr('conta não encontrada'));
+      if (action === 'rename') return accounts.rename(account.dir, name ?? '');
       if (action !== 'remove') return accounts.setState(account.dir, action === 'off' ? 'off' : undefined);
       if (!late.connect) throw new Error(tr('Conectar contas pela web está desligado.'));
       if (hub.current().accounts.find((a) => a.id === id)?.sessions) {
@@ -322,6 +323,8 @@ const cloud = cloudStore && remoteSessions ? createCloud({ accountAction: async 
       }
       await late.connect.logout(account.provider, account.dir);
       accounts.setState(account.dir, 'removed');
+      // A pasta pode ser reaproveitada por outra conta: o nome não vai junto.
+      accounts.rename(account.dir, '');
     }, publicUrl: /^https?:\/\/[^\s/]+\/?$/.test(process.env.DEVLAND_PUBLIC_URL ?? '') ? process.env.DEVLAND_PUBLIC_URL!.replace(/\/$/, '') : undefined,
       store: cloudStore,
       sessions: remoteSessions,
@@ -723,10 +726,10 @@ const agentUser = agentRunAs();
 const usageTapPath = join(config.rootDir, 'scripts', 'statusline-tap.mjs');
 if (cloud && agentUser) ensureUsageTap(config.claudeDirs, usageTapPath);
 // Cloud: uso de toda conta conectada, mesmo sem sessão (consulta com o login da conta; a cada 3 min).
+const pollUsage = () => {
+  for (const e of accounts.entries()) void fetchOAuthUsage(e.dir).then((u) => u && accounts.setUsage(e.id, u));
+};
 if (cloud) {
-  const pollUsage = () => {
-    for (const e of accounts.entries()) void fetchOAuthUsage(e.dir).then((u) => u && accounts.setUsage(e.id, u));
-  };
   setTimeout(pollUsage, 5_000).unref();
   setInterval(pollUsage, 180_000).unref();
 }
@@ -748,6 +751,7 @@ if (cloud && spawnPty && claudeBin && agentUser) {
       accounts.setState(dir, undefined);
       accounts.addDir(dir);
       ensureUsageTap([dir], usageTapPath);
+      pollUsage(); // o cartão já aparece com o uso, sem esperar a próxima volta nem um agente
       void ensureDevLandPlugins([dir], claudeBin, config.rootDir);
     },
     onChange: () => office.markDirty(),

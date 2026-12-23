@@ -65,6 +65,9 @@ export class AccountsService {
   private usageSig = '';
   private readonly now: () => number;
   private readonly states = new Map<string, AccountState>();
+  /** Nomes escolhidos pela pessoa, por pasta da conta. */
+  private readonly names = new Map<string, string>();
+  private readonly namesFile: string | undefined;
 
   constructor(private readonly opts: AccountsServiceOptions) {
     this.now = opts.now ?? Date.now;
@@ -73,6 +76,13 @@ export class AccountsService {
         if (state === 'off' || state === 'removed') this.states.set(dir, state);
     } catch {
       // sem arquivo: todas ativas
+    }
+    this.namesFile = opts.stateFile?.replace(/(\.json)?$/, '-names.json');
+    try {
+      for (const [dir, name] of Object.entries(JSON.parse(readFileSync(this.namesFile!, 'utf8')) as Record<string, unknown>))
+        if (typeof name === 'string' && name) this.names.set(dir, name);
+    } catch {
+      // sem arquivo: nomes detectados
     }
     this.statusline = opts.usageDir ? new StatuslineUsageReader(opts.usageDir) : null;
     this.refresh();
@@ -99,6 +109,21 @@ export class AccountsService {
       mkdirSync(dirname(this.opts.stateFile), { recursive: true });
       writeFileSync(`${this.opts.stateFile}.tmp`, `${JSON.stringify(Object.fromEntries(this.states))}\n`);
       renameSync(`${this.opts.stateFile}.tmp`, this.opts.stateFile);
+    }
+    this.opts.onChange();
+  }
+
+  /** Dá um nome à conta desta pasta (vazio volta ao detectado). */
+  rename(dir: string, name: string): void {
+    const key = resolve(dir);
+    const clean = name.replace(/\p{Cc}/gu, '').trim().slice(0, 40);
+    if ((this.names.get(key) ?? '') === clean) return;
+    if (clean) this.names.set(key, clean);
+    else this.names.delete(key);
+    if (this.namesFile) {
+      mkdirSync(dirname(this.namesFile), { recursive: true });
+      writeFileSync(`${this.namesFile}.tmp`, `${JSON.stringify(Object.fromEntries(this.names))}\n`);
+      renameSync(`${this.namesFile}.tmp`, this.namesFile);
     }
     this.opts.onChange();
   }
@@ -279,6 +304,8 @@ export class AccountsService {
       // Ausente = 'claude' (o snapshot das contas do Claude Code não muda).
       if (e.provider !== 'claude') info.provider = e.provider;
       if (this.stateOf(e.dir)) info.off = true;
+      const custom = this.names.get(resolve(e.dir));
+      if (custom) Object.assign(info, { name: custom, named: true });
       if (d.email) info.email = d.email;
       if (d.organization) info.organization = d.organization;
       if (d.plan) info.plan = d.plan;
