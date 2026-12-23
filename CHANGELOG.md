@@ -10,6 +10,10 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Adicionado
+
+- **Apps de iPhone sem Mac (DevLand Cloud).** Peça no chat ("gera o app") e o Claude compila projetos Swift Package e entrega o `.ipa` em Entregas. O arquivo sai sem assinatura (você assina no próprio iPhone); não há prévia da tela e projetos `.xcodeproj` ainda não compilam. Na primeira vez é preciso o Xcode (`.xip`) em `/workspace`.
+
 ### Segurança
 - **Arquivos dos agentes sem poderes de root.** Anexos, configurações e históricos são gravados e lidos como o usuário dos agentes: um link simbólico não dá mais acesso aos arquivos do servidor.
 - **Chaves do servidor** (e-mail, Velix, instalação) não vão mais para o ambiente dos agentes e terminais.

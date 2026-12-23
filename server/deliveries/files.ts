@@ -10,6 +10,9 @@ import type { DeliveryAttachmentKind } from '../../shared/types';
 import { tr } from '../../shared/i18n';
 
 export const DELIVERY_FILE_MAX_BYTES = 25 * 1024 * 1024;
+/** Um app de iPhone passa fácil de 25 MB. */
+export const IPA_MAX_BYTES = 100 * 1024 * 1024;
+export const maxBytesFor = (path: string): number => (extensionOf(path) === 'ipa' ? IPA_MAX_BYTES : DELIVERY_FILE_MAX_BYTES);
 
 const TYPES: Readonly<Record<string, { kind: DeliveryAttachmentKind; type: string }>> = {
   png: { kind: 'image', type: 'image/png' },
@@ -32,6 +35,8 @@ const TYPES: Readonly<Record<string, { kind: DeliveryAttachmentKind; type: strin
   docx: { kind: 'file', type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
   pptx: { kind: 'file', type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation' },
   zip: { kind: 'file', type: 'application/zip' },
+  // App de iPhone compilado pelo agente (skill devland-ios).
+  ipa: { kind: 'file', type: 'application/octet-stream' },
 };
 
 /** Pastas e nomes que nunca saem, mesmo que um agente os "entregue" (texto injetado num transcript, por exemplo). */
@@ -75,7 +80,7 @@ export function checkFile(
   const realBad = pathProblem(real);
   if (realBad) return { error: realBad };
   if (!st.isFile()) return { error: tr('não é um arquivo') };
-  if (st.size > DELIVERY_FILE_MAX_BYTES) return { error: tr('arquivo grande demais para ver aqui') };
+  if (st.size > maxBytesFor(real)) return { error: tr('arquivo grande demais para ver aqui') };
   return { path: real, size: st.size };
 }
 

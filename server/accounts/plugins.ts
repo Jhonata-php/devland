@@ -5,6 +5,8 @@
 // O mod de uso (devland) também entra: o captador de statusline (usage-tap.ts) continua como reforço. Sessões que já estavam abertas
 // só carregam os plugins ao reiniciar; as novas já vêm com eles.
 import { execFile } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { agentRunAs, runAsOptions } from '../spawn/runas';
 import { errMsg, log } from '../log';
 import { tr } from '../../shared/i18n';
@@ -34,6 +36,18 @@ function run(bin: string, args: string[], dir: string): Promise<{ ok: boolean; o
   });
 }
 
+/** A conta tem o plugin devland guardado sem alguma skill desta imagem (a versão não mudou, e o update não a traria). */
+export function missingSkill(dir: string, root: string): boolean {
+  try {
+    const src = join(root, 'mod', 'devland');
+    const cache = join(dir, 'plugins', 'cache', MARKETPLACE, 'devland');
+    const versions = readdirSync(cache);
+    return versions.length > 0 && readdirSync(join(src, 'skills')).some((s) => !versions.some((v) => existsSync(join(cache, v, 'skills', s))));
+  } catch {
+    return false;
+  }
+}
+
 /** Instala (ou confirma) o marketplace e os plugins em cada pasta de conta, uma de cada vez e em segundo plano. */
 export async function ensureDevLandPlugins(dirs: readonly string[], claudeBin: string, root: string): Promise<void> {
   for (const dir of dirs) {
@@ -43,6 +57,7 @@ export async function ensureDevLandPlugins(dirs: readonly string[], claudeBin: s
       await run(claudeBin, ['plugin', 'marketplace', 'remove', 'habblaud'], dir);
       // "já existe" também sai com erro: o que importa é o plugin ficar instalado.
       await run(claudeBin, ['plugin', 'marketplace', 'add', root], dir);
+      if (missingSkill(dir, root)) await run(claudeBin, ['plugin', 'uninstall', `devland@${MARKETPLACE}`], dir);
       const failed: string[] = [];
       for (const p of PLUGINS) {
         const r = await run(claudeBin, ['plugin', 'install', `${p}@${MARKETPLACE}`], dir);

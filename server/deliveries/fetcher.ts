@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { tr } from '../../shared/i18n';
 import { HostWait, pollWithWait } from '../host-wait';
-import { checkFile, DELIVERY_FILE_MAX_BYTES } from './files';
+import { checkFile, maxBytesFor } from './files';
 import { listProjectFiles, looksSecret, PROJECT_FILES_MAX, type ProjectFiles } from './project-files';
 import type { Attachment } from '../spawn/attachments';
 
@@ -233,7 +233,7 @@ export class FileFetcher {
       this.pending.delete(p.id);
       if (x.ok === true && typeof x.data === 'string' && /^[A-Za-z0-9+/]*={0,2}$/.test(x.data)) {
         const data = Buffer.from(x.data, 'base64');
-        if (data.length <= DELIVERY_FILE_MAX_BYTES) {
+        if (data.length <= maxBytesFor(p.path)) {
           p.done({ data });
           continue;
         }
