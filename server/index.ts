@@ -307,12 +307,17 @@ const viaHttps = (req: http.IncomingMessage) => req.headers['x-forwarded-proto']
 // com a chave que o admin vê em Contas). Precisa dos agentes externos ligados.
 const linkToken = cloudStore && external ? new LinkToken(config.dataDir, process.env.DEVLAND_LINK_TOKEN) : undefined;
 const linkReceiver = linkToken && external ? createLinkReceiver({ token: () => linkToken.get(), live: external }) : undefined;
-const cloud = cloudStore && remoteSessions ? createCloud({ accountAction: async (id, action) => {
+const cloud = cloudStore && remoteSessions ? createCloud({ accountAction: async (id, action, closeAgents) => {
       const account = accounts.find(id);
       if (!account || (account.provider !== 'claude' && account.provider !== 'codex')) throw new Error(tr('conta não encontrada'));
       if (action !== 'remove') return accounts.setState(account.dir, action === 'off' ? 'off' : undefined);
-      if (hub.current().accounts.find((a) => a.id === id)?.sessions) throw new Error(tr('encerre os agentes desta conta antes de removê-la'));
       if (!late.connect) throw new Error(tr('Conectar contas pela web está desligado.'));
+      if (hub.current().accounts.find((a) => a.id === id)?.sessions) {
+        if (!closeAgents) throw new Error(tr('encerre os agentes desta conta antes de removê-la'));
+        const open = hub.current().agents.filter((a) => a.account === id && a.kind === 'main');
+        // Quem já saiu entre a lista e o pedido não impede a remoção.
+        for (const a of open) await late.ptys?.stop(a.id).catch((e: unknown) => log.info(`conta ${id}: ${e instanceof Error ? e.message : String(e)}`));
+      }
       await late.connect.logout(account.provider, account.dir);
       accounts.setState(account.dir, 'removed');
     }, publicUrl: /^https?:\/\/[^\s/]+\/?$/.test(process.env.DEVLAND_PUBLIC_URL ?? '') ? process.env.DEVLAND_PUBLIC_URL!.replace(/\/$/, '') : undefined,

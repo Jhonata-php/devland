@@ -1385,3 +1385,11 @@ html.theme-light .ui-root :is(.ui-chats__msgs .ui-chats__tools, .ui-chats__msgs 
 /* Uma ação só: o próprio cartão mostra o texto inteiro ao abrir, sem repetir a linha. */
 html .ui-root .ui-chats__msgs .ui-chats__tools:has(> .ui-chats__tool:only-of-type) > .ui-chats__tool { display: none; }
 html .ui-root .ui-chats__tools[open]:has(> .ui-chats__tool:only-of-type) .ui-chats__act-sum small { white-space: normal; overflow-wrap: anywhere; }
+
+/* ---------- ações com ícone (contas e pessoas) ---------- */
+.dash .dash-btn--icon { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.dash .dash-btn--icon svg { width: 14px; height: 14px; }
+.dash .dash-btn--bad { color: #f87171; }
+.dash .dash-row-act { display: flex; gap: 6px; justify-content: flex-end; }
+.dash .dash-act { width: 36px; height: 36px; border: 1px solid var(--d-line2); border-radius: 10px; }
+.dash .dash-act--bad { color: #f87171; }

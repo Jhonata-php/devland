@@ -7,7 +7,7 @@ import type { AccountInfo, AgentInfo } from '../../../shared/types';
 import { tr } from '../../../shared/i18n';
 import { BRAND } from '../../../shared/brand';
 import type { UiComponent, UiContext } from './context';
-import { h } from './dom';
+import { h, iconButton } from './dom';
 import { ICONS } from './icons';
 import { createAvatar } from './avatar';
 import { clampPercent, formatResetAt, formatTokens, prettyModel, relativeTime, usageLevel } from './format';
@@ -465,7 +465,9 @@ export class Dashboard implements UiComponent {
             h('span', {}, h('span', { class: `dash-badge${u.role === 'admin' ? ' is-admin' : ''}`, text: u.role === 'admin' ? tr('Admin') : tr('Usuário') })),
             h('span', { class: 'dash-muted', text: u.totpEnabled ? tr('2 etapas ligada') : tr('Só senha') }),
             h('span', { class: 'dash-muted', text: new Date(u.createdAt).toLocaleDateString() }),
-            h('span', { class: 'dash-row-act' }, self ? null : h('button', { class: 'dash-link dash-link--bad', type: 'button', text: tr('Remover'), on: { click: () => void this.remove(u) } })));
+            h('span', { class: 'dash-row-act' },
+              iconButton(ICONS.pencil, tr('Editar papel e permissões'), () => this.act.openCloud('usuarios'), 'dash-act'),
+              self ? null : iconButton(ICONS.trash, tr('Remover'), () => void this.remove(u), 'dash-act dash-act--bad')));
         })));
   }
 
@@ -561,15 +563,23 @@ export class Dashboard implements UiComponent {
   /** Cloud, admin: desativar (não recebe agentes novos), reativar ou remover (sai do login). */
   private accountActions(a: AccountInfo): HTMLElement | null {
     if (!access().cloud || !access().admin) return null;
-    const btn = (text: string, action: 'off' | 'on' | 'remove') =>
-      h('button', { class: 'dash-btn', type: 'button', text, on: { click: () => void this.accountAction(a, action) } });
-    return h('div', { class: 'dash-account__act' }, a.off ? btn(tr('Reativar'), 'on') : btn(tr('Desativar'), 'off'), btn(tr('Remover'), 'remove'));
+    const btn = (icon: string, text: string, action: 'off' | 'on' | 'remove') => {
+      const b = h('button', { class: `dash-btn dash-btn--icon${action === 'remove' ? ' dash-btn--bad' : ''}`, type: 'button', on: { click: () => void this.accountAction(a, action) } });
+      b.innerHTML = icon;
+      b.append(h('span', { text }));
+      return b;
+    };
+    return h('div', { class: 'dash-account__act' }, a.off ? btn(ICONS.play, tr('Reativar'), 'on') : btn(ICONS.pause, tr('Desativar'), 'off'), btn(ICONS.trash, tr('Remover'), 'remove'));
   }
 
   private async accountAction(a: AccountInfo, action: 'off' | 'on' | 'remove'): Promise<void> {
-    if (action === 'remove' && !window.confirm(tr('Remover a conta {0}? O DevLand sai do login dela; para usar de novo será preciso conectar outra vez. As conversas guardadas ficam.', [a.email ?? a.name]))) return;
+    const name = a.email ?? a.name;
+    const closeAgents = action === 'remove' && a.sessions > 0;
+    if (action === 'remove' && !window.confirm(closeAgents
+      ? tr('Remover a conta {0}? Os agentes abertos nela ({1}) serão encerrados e o DevLand sai do login dela. As conversas guardadas ficam.', [name, a.sessions])
+      : tr('Remover a conta {0}? O DevLand sai do login dela; para usar de novo será preciso conectar outra vez. As conversas guardadas ficam.', [name]))) return;
     try {
-      const res = await fetch('/api/cloud/account', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: a.id, action }) });
+      const res = await fetch('/api/cloud/account', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: a.id, action, closeAgents }) });
       if (!res.ok) window.alert(((await res.json().catch(() => ({}))) as { error?: string }).error ?? tr('Não deu certo.'));
     } catch {
       window.alert(tr('Não deu certo.'));

@@ -4952,4 +4952,6 @@ export const ES: Readonly<Record<string, string>> = {
   "Editou": "Editó",
   "Procurou": "Buscó",
   "Internet": "Internet",
+  "Remover a conta {0}? Os agentes abertos nela ({1}) serão encerrados e o DevLand sai do login dela. As conversas guardadas ficam.": "¿Quitar la cuenta {0}? Sus agentes abiertos ({1}) se cerrarán y DevLand cerrará su sesión. Las conversaciones guardadas se conservan.",
+  "Editar papel e permissões": "Editar rol y permisos",
 };

@@ -10,6 +10,12 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+- **Remover conta com agentes abertos.** Antes só dava erro; agora a confirmação avisa, encerra os agentes da conta e remove.
+
+### Mudado
+- **Botões com ícone** para desativar, reativar e remover contas, e para editar e remover pessoas.
+
 ### Novo
 - **Navegador do DevLand na nuvem.** A Prévia no Cloud passa a ser um navegador de verdade (Chromium na imagem): quem tem a permissão de terminal vê, clica e digita no site do projeto, e os agentes usam as mesmas abas.
 
