@@ -143,7 +143,8 @@ export class ChatsView implements UiComponent {
     });
     this.newer = h('button', { class: 'ui-btn ui-btn--accent ui-chats__newer', type: 'button', hidden: true, text: tr('↓ Mensagens novas'), on: { click: () => this.scrollEnd(true) } });
     this.stop = h('button', { class: 'ui-btn ui-chats__stop', type: 'button', text: tr('Parar'), title: tr('Interrompe o que o agente está fazendo (a conversa continua)'), on: { click: () => void this.interrupt() } }) as HTMLButtonElement;
-    window.addEventListener('popstate', (e) => this.onBack((e.state as { dlChats?: number } | null)?.dlChats ?? 0));
+    // Sem window nos testes que montam a UI fora do navegador.
+    globalThis.window?.addEventListener('popstate', (e) => this.onBack((e.state as { dlChats?: number } | null)?.dlChats ?? 0));
     this.note = h('p', { class: 'ui-chats__note', hidden: true });
     this.handoff = h('div', { class: 'ui-chats__handoff', hidden: true });
     this.typing = h('div', { class: 'ui-chats__typing', hidden: true }, h('div', { class: 'ui-chats__typing-pill', attrs: { 'aria-hidden': 'true' } }, h('i'), h('i'), h('i'), h('span', { text: tr('Trabalhando…') })), this.stop);
