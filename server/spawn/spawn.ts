@@ -13,9 +13,10 @@
 // Node puro e sem dependências: também é importado pelo auxiliar do host (via tsx).
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chownSync, existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { tr } from '../../shared/i18n';
+import { asAgent } from './asagent';
 import { agentRunAs, runAsOptions } from './runas';
 import { isModelId } from '../../shared/models';
 import { isRoleId, type RoleId } from '../../shared/roles';
@@ -132,6 +133,10 @@ export function cliArgs(req: SpawnRequest): string[] {
  * entra como confiável (hasTrustDialogAccepted) no .claude.json do usuário dos agentes, em cada pasta de conta.
  */
 export function trustFolder(folder: string, who = agentRunAs()): void {
+  asAgent(() => trustFolderAs(folder, who), who);
+}
+
+function trustFolderAs(folder: string, who: ReturnType<typeof agentRunAs>): void {
   if (!who) return;
   const files = [join(who.home, '.claude.json')];
   try {
@@ -148,7 +153,6 @@ export function trustFolder(folder: string, who = agentRunAs()): void {
       cfg.projects = projects;
       const tmp = `${f}.${process.pid}.tmp`;
       writeFileSync(tmp, JSON.stringify(cfg, null, 2), { mode: 0o600 });
-      chownSync(tmp, who.uid, who.gid);
       renameSync(tmp, f);
     } catch {
       // arquivo ilegível: não mexe (o aviso volta a aparecer no terminal)

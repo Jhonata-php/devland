@@ -3,8 +3,8 @@
 # dono root; /workspace e /home/dev são do usuário dos agentes, /data só do servidor.
 set -eu
 chown dev:dev /workspace /home/dev
-mkdir -p /home/dev/.claude/projects /home/dev/.codex /home/dev/.devland/usage
-chown dev:dev /home/dev/.claude /home/dev/.claude/projects /home/dev/.codex /home/dev/.devland /home/dev/.devland/usage
+# Como o próprio usuário: um link simbólico deixado por um agente não pode fazer o root dar a ele outra pasta.
+setpriv --reuid=dev --regid=dev --init-groups mkdir -p /home/dev/.claude/projects /home/dev/.codex /home/dev/.devland/usage || true
 chown root:root /data
 chmod 700 /data
 

@@ -10,6 +10,25 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Segurança
+- **Arquivos dos agentes sem poderes de root.** Anexos, configurações e históricos são gravados e lidos como o usuário dos agentes: um link simbólico não dá mais acesso aos arquivos do servidor.
+- **Chaves do servidor** (e-mail, Velix, instalação) não vão mais para o ambiente dos agentes e terminais.
+- **Porta interna do Cloud** só atende o que os agentes precisam; o resto exige a tela com login.
+- **Notificações por usuário:** quem foi removido para de receber, e só quem tem a permissão recebe os botões Permitir/Negar. Cada aparelho se registra de novo ao abrir o DevLand.
+
+### Corrigido
+- Agentes que estavam trabalhando voltam depois de reimplantar.
+- Agentes e "Rodar projeto" não rodam mais em modo produção (causava `vite: not found`).
+- A troca automática não escolhe conta desativada ou sem login.
+- **Puxar** e **Abrir PR** esperam mais antes de desistir.
+- Repositórios de organizações aparecem para clonar.
+- Conta conectada com o DevLand já no ar recebe a permissão de push.
+- Remover conta encerra também os terminais do Codex.
+- A prévia em domínio próprio não derruba mais o servidor.
+
+### Novo
+- **GitHub:** botão **Puxar todos**, aviso de quantos commits há para baixar em cada projeto e o GitHub na barra de baixo do celular.
+
 ### Corrigido
 - **Remover conta com agentes abertos.** Antes só dava erro; agora a confirmação avisa, encerra os agentes da conta e remove.
 

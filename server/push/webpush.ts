@@ -55,6 +55,8 @@ export interface PushSubscription {
   endpoint: string;
   p256dh: string;
   auth: string;
+  /** Cloud: quem assinou. Sem ela (assinatura antiga) não recebe até o aparelho se registrar de novo, ao abrir o DevLand. */
+  userId?: string;
 }
 
 export type PushOutcome = 'sent' | 'gone' | 'failed';

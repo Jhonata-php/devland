@@ -8,10 +8,11 @@
 //   github  gh auth login --web (+ write:packages, para publicar imagens/pacotes)  e depois gh auth setup-git (o git push dos agentes usa esta conta)
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { chownSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tr } from '../../shared/i18n';
 import type { PtyProcess, SpawnPty } from '../pty/manager';
+import { asAgent } from '../spawn/asagent';
 import { agentRunAs, runAsOptions } from '../spawn/runas';
 
 export type ConnectProvider = 'claude' | 'codex' | 'github';
@@ -58,9 +59,7 @@ interface Job extends ConnectJobView {
 /** Tira cores e links (OSC 8) do terminal, mantendo o texto. */
 /** Cria a pasta com dono = usuário dos agentes (o servidor roda como root no Cloud; o claude roda como dev). */
 function mkdirForAgent(dir: string): void {
-  mkdirSync(dir, { recursive: true });
-  const who = agentRunAs();
-  if (who) chownSync(dir, who.uid, who.gid);
+  asAgent(() => mkdirSync(dir, { recursive: true }));
 }
 
 function plain(text: string): string {
@@ -158,10 +157,13 @@ export class ConnectService {
   /** Repositórios da conta do GitHub (os da pessoa e das organizações dela). */
   async repos(): Promise<{ name: string; private: boolean; cloned: boolean }[]> {
     if (!this.deps.ghBin) return [];
-    const r = await this.run(this.deps.ghBin, ['repo', 'list', '--limit', '100', '--json', 'nameWithOwner,isPrivate']);
+    // `gh repo list` só traz os da própria pessoa; a API traz também os das organizações e os compartilhados.
+    const r = await this.run(this.deps.ghBin, ['api', 'user/repos?affiliation=owner,collaborator,organization_member&sort=pushed&per_page=100', '--paginate', '--jq', '.[] | [.full_name, .private] | @tsv'], {}, 60_000);
     if (!r.ok) throw new Error(tr('não consegui listar os repositórios: {0}', [(r.stderr || r.stdout).trim().slice(0, 200)]));
-    const list = JSON.parse(r.stdout) as { nameWithOwner: string; isPrivate: boolean }[];
-    return list.map((x) => ({ name: x.nameWithOwner, private: x.isPrivate, cloned: existsSync(join(WORKSPACE, x.nameWithOwner.split('/')[1])) }));
+    return r.stdout.split('\n').filter(Boolean).slice(0, 500).map((line) => {
+      const [name = '', priv] = line.split('\t');
+      return { name, private: priv === 'true', cloned: existsSync(join(WORKSPACE, name.split('/')[1] ?? '')) };
+    });
   }
 
   /** Clona em /workspace/<repo>. Devolve a pasta. */

@@ -5,6 +5,7 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { asAgent } from '../spawn/asagent';
 
 export function claudeConfigFile(dir: string, isDefault: boolean, home = homedir()): string {
   return isDefault ? join(home, '.claude.json') : join(dir, '.claude.json');
@@ -30,6 +31,10 @@ export function isTrusted(file: string, cwd: string): boolean {
  * destino; false se a origem não confiava nela ou se o arquivo do destino não pôde ser lido/gravado.
  */
 export function copyTrust(fromFile: string, toFile: string, cwd: string): boolean {
+  return asAgent(() => copyTrustAs(fromFile, toFile, cwd));
+}
+
+function copyTrustAs(fromFile: string, toFile: string, cwd: string): boolean {
   if (isTrusted(toFile, cwd)) return true;
   if (!isTrusted(fromFile, cwd)) return false;
   const cfg = read(toFile);

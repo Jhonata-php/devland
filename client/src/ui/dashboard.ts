@@ -49,7 +49,7 @@ const PAGES: { id: DashPage; icon: string; label: () => string; short?: () => st
   { id: 'map', icon: ICONS.office, label: () => tr('Mapa') },
   { id: 'agents', icon: ICONS.newAgent, label: () => tr('Agentes') },
   { id: 'chats', icon: ICONS.feed, label: () => tr('Conversas') },
-  { id: 'github', icon: ICONS.browser, label: () => tr('GitHub'), side: true },
+  { id: 'github', icon: ICONS.browser, label: () => tr('GitHub') },
   { id: 'accounts', icon: ICONS.lock, label: () => tr('Contas') },
   { id: 'connectors', icon: ICONS.attach, label: () => tr('Conectores'), side: true },
   { id: 'plugins', icon: ICONS.plugin, label: () => tr('Plugins'), side: true },
@@ -403,7 +403,6 @@ export class Dashboard implements UiComponent {
       h('section', { class: 'dash-more' },
         h('button', { class: 'dash-btn', type: 'button', on: { click: () => this.go('people') } }, icon(ICONS.hand), h('span', { text: tr('Pessoas') })),
         h('button', { class: 'dash-btn', type: 'button', on: { click: () => this.go('ai') } }, icon(ICONS.terminal), h('span', { text: tr('IA local') })),
-        h('button', { class: 'dash-btn', type: 'button', on: { click: () => this.go('github') } }, icon(ICONS.browser), h('span', { text: tr('GitHub') })),
         h('button', { class: 'dash-btn', type: 'button', on: { click: () => this.go('connectors') } }, icon(ICONS.plugin), h('span', { text: tr('Conectores') })),
         this.pluginsBtn.hidden ? null : h('button', { class: 'dash-btn', type: 'button', on: { click: () => this.go('plugins') } }, icon(ICONS.plugin), h('span', { text: tr('Plugins') }))));
   }

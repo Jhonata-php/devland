@@ -63,11 +63,20 @@ export function startPreviewHost(opts: { port: number; host: string; preview: Pr
     }
     const port = preview.portOfToken(tokenOf(req));
     if (!port) return page(res, 403, 'Prévia vencida: abra a prévia de novo pelo DevLand.');
-    const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `localhost:${port}`, cookie: cookiesWithout(req.headers.cookie) };
-    const up = http.request({ host: '127.0.0.1', port, path: req.url, method: req.method, headers }, (r) => {
-      res.writeHead(r.statusCode ?? 502, frameable(r.headers));
-      r.pipe(res);
-    });
+    const headers: http.OutgoingHttpHeaders = { ...req.headers, host: `localhost:${port}` };
+    // Sem outros cookies o cabeçalho sai: `cookie: undefined` faz o http.request lançar e derrubava o servidor.
+    const cookie = cookiesWithout(req.headers.cookie);
+    if (cookie) headers.cookie = cookie;
+    else delete headers.cookie;
+    let up: http.ClientRequest;
+    try {
+      up = http.request({ host: '127.0.0.1', port, path: req.url, method: req.method, headers }, (r) => {
+        res.writeHead(r.statusCode ?? 502, frameable(r.headers));
+        r.pipe(res);
+      });
+    } catch {
+      return page(res, 400, 'Pedido inválido.');
+    }
     up.on('error', () => {
       if (!res.headersSent) page(res, 424, `Nada respondeu na porta ${port}: o servidor do projeto está rodando?`);
       else res.destroy();

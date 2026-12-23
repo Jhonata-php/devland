@@ -6,7 +6,7 @@ import { tr } from '../../../shared/i18n';
 import { h } from './dom';
 import { formatTokens, relativeTime } from './format';
 
-export interface Project { name: string; path: string; branch: string; dirty: number; ahead: number | null; lastCommitAt: number; lastCommit: string; url?: string; commits: number[] }
+export interface Project { name: string; path: string; branch: string; dirty: number; ahead: number | null; behind: number | null; lastCommitAt: number; lastCommit: string; url?: string; commits: number[] }
 export interface Activity { days: { day: string; tokens: number; workMs: number; sessions: number }[]; projects: Project[]; github: { login: string; name: string; avatar: string } | null; ghAvailable: boolean; tokensByProject?: { name: string; tokens: number }[] }
 interface Detail { files: { status: string; path: string }[]; diff: string; truncated: boolean; prs: { number: number; title: string; branch: string; url: string; draft: boolean; checks: 'ok' | 'fail' | 'pending' | 'none' }[] }
 
@@ -100,7 +100,7 @@ export class GithubData {
 
   key(): string {
     const d = this.data;
-    return d ? `${d.projects.map((p) => `${p.path}:${p.dirty}:${p.ahead}:${p.lastCommitAt}`).join(',')}|${d.days.map((x) => x.tokens).join(',')}|${d.github?.login}|${this.msg}|${this.remote?.length}|${this.open}|${[...this.details.keys()].join(',')}` : `-${this.err}`;
+    return d ? `${d.projects.map((p) => `${p.path}:${p.dirty}:${p.ahead}:${p.behind}:${p.lastCommitAt}`).join(',')}|${d.days.map((x) => x.tokens).join(',')}|${d.github?.login}|${this.msg}|${this.remote?.length}|${this.open}|${[...this.details.keys()].join(',')}` : `-${this.err}`;
   }
 
   active(on: boolean): void {
@@ -135,6 +135,25 @@ export class GithubData {
     return j;
   }
 
+  private pulling = false;
+
+  /** git pull --ff-only em todos os projetos do GitHub, um de cada vez; diz quais não deu. */
+  private async pullAll(): Promise<void> {
+    if (this.pulling) return;
+    this.pulling = true;
+    const list = (this.data?.projects ?? []).filter((p) => p.url && p.behind !== null);
+    const failed: string[] = [];
+    for (const [i, p] of list.entries()) {
+      this.msg = tr('Puxando {0} de {1}: {2}…', [i + 1, list.length, p.name]);
+      this.invalidate();
+      await this.post('/api/dash/pull', { path: p.path }).catch(() => failed.push(p.name));
+    }
+    this.pulling = false;
+    this.msg = failed.length ? tr('Não deu para atualizar: {0}. Há alterações locais ou a branch divergiu do GitHub.', [failed.join(', ')]) : tr('✓ Todos os repositórios atualizados.');
+    this.invalidate();
+    await this.load();
+  }
+
   /** Os dois gráficos da Visão geral. */
   charts(): HTMLElement | null {
     const d = this.data;
@@ -155,7 +174,9 @@ export class GithubData {
 
   page(header: (title: string, sub: string, ...right: (HTMLElement | null)[]) => HTMLElement, openCloud: () => void, newSession?: (path: string) => void): HTMLElement {
     const d = this.data;
+    const canPull = !!d && (access().admin || (access().local && !access().remote)) && d.projects.some((p) => p.url);
     const head = header(tr('GitHub'), tr('Seus projetos, o que mudou e o que falta enviar.'),
+      canPull ? h('button', { class: 'dash-btn dash-btn--primary', type: 'button', text: tr('Puxar todos'), title: tr('git pull: traz o que está no GitHub (só avança, nunca faz merge)'), on: { click: () => void this.pullAll() } }) : null,
       h('button', { class: 'dash-btn', type: 'button', text: tr('Atualizar'), on: { click: () => void this.load() } }));
     if (!d) return h('div', { class: 'dash-page' }, head, h('section', { class: 'dash-card dash-empty' }, h('p', { text: this.err || tr('Lendo os projetos…') })));
     const admin = access().admin || (access().local && !access().remote);
@@ -180,6 +201,7 @@ export class GithubData {
           h('div', { class: 'dash-repo__top' }, h('b', { text: p.name }), h('code', { text: p.branch }),
             p.dirty ? h('span', { class: 'dash-badge is-warn', text: tr('{0} alterados', [p.dirty]) }) : null,
             p.ahead ? h('span', { class: 'dash-badge is-blue', text: tr('{0} a enviar', [p.ahead]) }) : null,
+            p.behind ? h('span', { class: 'dash-badge is-warn', text: tr('{0} para baixar', [p.behind]) }) : null,
             p.ahead === null ? h('span', { class: 'dash-badge', text: tr('sem upstream') }) : null),
           h('small', { text: p.lastCommit ? `${p.lastCommit} · ${relativeTime(p.lastCommitAt, now)}` : tr('sem commits') })),
         spark,

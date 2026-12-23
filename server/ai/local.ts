@@ -1,8 +1,10 @@
 // IA local: instala o Ollama na pasta de dados (sem root, sobrevive à atualização do container), baixa modelos leves,
 // mostra o consumo (memória, CPU, disco e o que está carregado) e faz um teste rápido. Fala com o Ollama pela API HTTP
 // dele em 127.0.0.1 (nunca exposta). Linux e macOS; o pacote vem do GitHub do Ollama.
+import { asAgent } from '../spawn/asagent';
+import type { RunAs } from '../spawn/runas';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { chownSync, existsSync, mkdirSync, readFileSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
 import { cpus, freemem, loadavg, setPriority, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -344,7 +346,7 @@ export class LocalAi {
    * A conta "IA local" para o Novo agente: uma pasta própria do Claude Code (sem login: o token aponta para o Ollama, que
    * fala a API da Anthropic) e as variáveis que levam o Claude Code ao modelo local. null = Ollama ou modelo ausente.
    */
-  async agent(home: string, owner?: { uid: number; gid: number }): Promise<{ dir: string; model: string; env: Record<string, string> } | null> {
+  async agent(home: string, owner?: RunAs): Promise<{ dir: string; model: string; env: Record<string, string> } | null> {
     await this.start();
     if (!(await this.running())) return null;
     const models = await this.api<{ models: { name: string }[] }>('/api/tags').then((r) => r.models.map((m) => m.name), () => []);
@@ -352,11 +354,11 @@ export class LocalAi {
     if (!model) return null;
     await this.ensureFits(model);
     const dir = join(home, LOCAL_ACCOUNT_DIR);
-    if (!existsSync(join(dir, '.claude.json'))) {
+    asAgent(() => {
+      if (existsSync(join(dir, '.claude.json'))) return;
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, '.claude.json'), JSON.stringify({ hasCompletedOnboarding: true, bypassPermissionsModeAccepted: false }));
-      if (owner) for (const p of [dir, join(dir, '.claude.json')]) chownSync(p, owner.uid, owner.gid);
-    }
+    }, owner);
     const url = `http://${this.host}`;
     return {
       dir,

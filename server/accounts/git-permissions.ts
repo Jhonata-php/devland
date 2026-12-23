@@ -1,9 +1,9 @@
 // "Agentes podem fazer push e merge (inclusive na main)": o modo automático do Claude Code bloqueia subir direto na
 // branch principal mesmo a pedido; a regra explícita em permissions.allow do settings.json da conta libera. Liga ou
 // desliga as mesmas regras em todas as contas do Claude, sem mexer no resto do arquivo.
-import { chownSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { agentRunAs } from '../spawn/runas';
+import { asAgent } from '../spawn/asagent';
 
 export const GIT_RULES = ['Bash(git push:*)', 'Bash(git merge:*)', 'Bash(gh pr merge:*)'] as const;
 
@@ -35,20 +35,14 @@ export function gitPushAllowed(dirs: readonly string[]): boolean {
 }
 
 export function setGitPush(dirs: readonly string[], allow: boolean): void {
-  const owner = agentRunAs();
-  for (const dir of dirs) {
-    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-    const file = join(dir, 'settings.json');
-    const tmp = `${file}.devland-tmp`;
-    writeFileSync(tmp, `${JSON.stringify(applyGitRules(read(file), allow), null, 2)}\n`);
-    // O arquivo é da conta dos agentes (usuário dev no Cloud): continua sendo dele.
-    if (owner) {
-      try {
-        chownSync(tmp, owner.uid, owner.gid);
-      } catch {
-        // sem permissão para trocar o dono (fora do Cloud): fica como está
-      }
+  // No Cloud as pastas são do usuário dos agentes: grava como ele.
+  asAgent(() => {
+    for (const dir of dirs) {
+      if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+      const file = join(dir, 'settings.json');
+      const tmp = `${file}.devland-tmp`;
+      writeFileSync(tmp, `${JSON.stringify(applyGitRules(read(file), allow), null, 2)}\n`);
+      renameSync(tmp, file);
     }
-    renameSync(tmp, file);
-  }
+  });
 }

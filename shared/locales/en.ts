@@ -4953,4 +4953,11 @@ export const EN: Readonly<Record<string, string>> = {
   "Internet": "Web",
   "Remover a conta {0}? Os agentes abertos nela ({1}) serão encerrados e o DevLand sai do login dela. As conversas guardadas ficam.": "Remove account {0}? Its open agents ({1}) will be closed and DevLand signs out of it. Saved conversations are kept.",
   "Editar papel e permissões": "Edit role and permissions",
+  "{0} para baixar": "{0} to pull",
+  "Puxar todos": "Pull all",
+  "Puxando {0} de {1}: {2}…": "Pulling {0} of {1}: {2}…",
+  "Não deu para atualizar: {0}. Há alterações locais ou a branch divergiu do GitHub.": "Could not update: {0}. There are local changes or the branch diverged from GitHub.",
+  "✓ Todos os repositórios atualizados.": "✓ All repositories are up to date.",
+  "no DevLand Cloud, isto só pode ser feito pela tela com login": "In DevLand Cloud, this can only be done from the signed-in screen",
+  "algum agente desta conta não encerrou; tente de novo": "an agent of this account did not close; try again",
 };

@@ -25,7 +25,7 @@ import type { PluginStore } from '../plugins/store';
 import type { LocalAi } from '../ai/local';
 import { handleOpenAi } from '../ai/openai';
 import { mcpCatalog, type McpStore } from '../accounts/mcp';
-import { createPr, githubUser, listProjects, mergePr, projectDetail, projectInfo, pull, pushBranch, ACTIVITY_DAYS } from '../github/projects';
+import { createPr, githubUser, listProjects, mergePr, projectDetail, projectInfo, pull, pushBranch, refreshRemotes, ACTIVITY_DAYS } from '../github/projects';
 import { addDays } from '../../shared/daystats';
 import type { DevRunner } from '../preview/devrun';
 import { parsePort, type Preview } from './preview';
@@ -73,6 +73,8 @@ export interface ApiDeps {
    * Ausente = desligado (sem DEVLAND_PTY=1, Docker, sem node-pty ou sem bind local).
    */
   pty?: (req: IncomingMessage, res: ServerResponse, path: string) => void;
+  /** Cloud no container: a porta local só atende os agentes (isAgentPath). */
+  sealedLocal?: boolean;
   /** Navegador do DevLand (http/browser.ts); ausente = desligado (Docker ou sem terminal). */
   browser?: (req: IncomingMessage, res: ServerResponse, path: string) => void;
   /**
@@ -137,10 +139,10 @@ export interface ApiDeps {
   /** Notificações push (GET /api/push/key, POST /api/push/subscribe|unsubscribe|test; push/service.ts). */
   push?: {
     publicKey(): string;
-    subscribe(body: unknown): { ok: true } | { ok: false; error: string };
+    subscribe(body: unknown, userId?: string): { ok: true } | { ok: false; error: string };
     unsubscribe(endpoint: unknown): void;
     notify(msg: { title: string; body: string; tag?: string }): Promise<number>;
-    notifyDetailed(msg: { title: string; body: string; tag?: string }): Promise<{ sent: number; subscribed: number; failed: number[] }>;
+    notifyDetailed(msg: { title: string; body: string; tag?: string }, onlyUser?: string): Promise<{ sent: number; subscribed: number; failed: number[] }>;
   };
   updates?: {
     status(): UpdateStatus;
@@ -157,7 +159,7 @@ export interface ApiDeps {
    * DEVLAND_REMOTE_ALLOW (ou, no DevLand Cloud, a lista do usuário) libera. Requisição remota nunca vale pelo Host: só
    * pelo que `allows` liberar.
    */
-  remote?: { is(req: IncomingMessage): boolean; allows(req: IncomingMessage, feature: RemoteFeature): boolean; isAdmin?(req: IncomingMessage): boolean };
+  remote?: { is(req: IncomingMessage): boolean; allows(req: IncomingMessage, feature: RemoteFeature): boolean; isAdmin?(req: IncomingMessage): boolean; userId?(req: IncomingMessage): string | undefined };
   /**
    * Rotas do Habblaud World (/api/world/*, server/world/http.ts). Ausente = HABBLAUD_WORLD=0: 404 em todas. Só pela porta
    * local com Host local: pela porta do celular, nem com login (403 `local_only`).
@@ -196,6 +198,21 @@ function isLocalOnlyPath(path: string): boolean {
     path.startsWith('/api/codex/') ||
     path.startsWith('/api/external/') ||
     path.startsWith('/api/host/')
+  );
+}
+
+/**
+ * DevLand Cloud no container: a porta local não pede login e qualquer processo dos agentes chega nela. Só passa o que
+ * eles precisam (hooks, mod, skills do plugin e a verificação de saúde); o resto é pela porta com login.
+ */
+export function isAgentPath(path: string): boolean {
+  return (
+    isLocalOnlyPath(path) ||
+    path === '/api/health' ||
+    path === '/api/mod/summary' ||
+    path === '/api/preview/open' ||
+    path === '/api/browser' ||
+    path.startsWith('/api/browser/')
   );
 }
 
@@ -405,6 +422,11 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
     const method = req.method ?? 'GET';
     const isRead = method === 'GET' || method === 'HEAD';
 
+    if (deps.sealedLocal && !isRemote(req) && !isAgentPath(path)) {
+      req.resume();
+      sendJson(res, 403, { error: tr('no DevLand Cloud, isto só pode ser feito pela tela com login') });
+      return true;
+    }
     if (isRemote(req) && isLocalOnlyPath(path)) {
       req.resume();
       sendJson(res, 403, { error: tr('rota só do próprio computador (hooks, plugins e o auxiliar do host)') });
@@ -703,6 +725,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       } catch {
         // fuso inválido ou sem estatísticas: os gráficos de uso ficam vazios
       }
+      refreshRemotes(deps.projectDirs?.() ?? []);
       Promise.all([listProjects(deps.projectDirs?.() ?? []), githubUser(deps.ghBin)])
         .then(([projects, github]) => {
           const tokensByProject = [...byProject].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, tokens]) => ({ name, tokens }));
@@ -1081,7 +1104,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       } else if (path === '/api/push/test') {
         req.resume();
         push
-          .notifyDetailed({ title: tr('DevLand — teste'), body: tr('As notificações estão funcionando.'), tag: 'push-test' })
+          .notifyDetailed({ title: tr('DevLand — teste'), body: tr('As notificações estão funcionando.'), tag: 'push-test' }, isRemote(req) ? deps.remote?.userId?.(req) : undefined)
           .then((r) => sendJson(res, 200, r))
           .catch((err) => fail(res, err));
       } else if (path === '/api/push/subscribe' || path === '/api/push/unsubscribe') {
@@ -1091,7 +1114,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
               push.unsubscribe((body as { endpoint?: unknown } | null)?.endpoint);
               return sendJson(res, 200, { ok: true });
             }
-            const r = push.subscribe(body);
+            const r = push.subscribe(body, isRemote(req) ? deps.remote?.userId?.(req) : undefined);
             sendJson(res, r.ok ? 200 : 400, r.ok ? { ok: true } : { error: r.error });
           })
           .catch((err) => fail(res, err));

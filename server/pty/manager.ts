@@ -412,6 +412,14 @@ export class PtyManager {
    * Limite da conta estourado: leva a conversa (mesma sessão e mesmo histórico) para outra conta do Claude e retoma lá.
    * Confere tudo antes de encerrar o agente de agora; o histórico é copiado para a conta nova (pty/transcript-copy.ts).
    */
+  /** Encerra todos os terminais desta conta e espera saírem. false = algum continuou vivo. */
+  async closeAccount(accountId: string, waitMs = 8_000): Promise<boolean> {
+    const alive = () => [...this.ptys.values()].filter((t) => t.info.account === accountId && t.info.exitedAt === undefined);
+    for (const t of alive()) this.kill(t);
+    for (const end = Date.now() + waitMs; alive().length && Date.now() < end; ) await new Promise((r) => setTimeout(r, 200));
+    return !alive().length;
+  }
+
   async switchAccount(agentId: string, accountId: unknown, prompt?: string): Promise<PtyInfo> {
     const agent = this.mainAgent(agentId);
     if (typeof accountId !== 'string' || !accountId || accountId === agent.account) throw new PtyError(400, tr('escolha outra conta'));

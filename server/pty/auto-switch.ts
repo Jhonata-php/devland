@@ -30,11 +30,11 @@ export interface SwitchPlan {
 }
 
 /** Quais agentes trocar agora, e para qual conta (pura: testável). */
-export function planAutoSwitches(agents: readonly AgentInfo[], accounts: readonly AccountInfo[], now: number, skip: (agentId: string) => boolean = () => false): SwitchPlan[] {
+export function planAutoSwitches(agents: readonly AgentInfo[], accounts: readonly AccountInfo[], now: number, skip: (agentId: string) => boolean = () => false, connected: (accountId: string) => boolean = () => true): SwitchPlan[] {
   const claude = accounts.filter(isClaudeAccount);
   const limited = new Set(claude.filter((a) => usageLimitedUntil(a.usage, now)).map((a) => a.id));
   if (!limited.size) return [];
-  const free = claude.filter((a) => !limited.has(a.id));
+  const free = claude.filter((a) => !limited.has(a.id) && !a.off && connected(a.id));
   if (!free.length) return [];
   const to = pickAccountByLoad(free.map((a) => ({ id: a.id, connected: true, fiveHour: a.usage?.fiveHour?.utilization, sevenDay: a.usage?.sevenDay?.utilization })));
   if (!to) return [];
@@ -55,6 +55,8 @@ export interface AutoSwitchOptions {
    * lá (e o app reabre a sessão na conta antiga). Para esses fica o aviso e o botão "Continuar na <conta>".
    */
   eligible?: (agentId: string) => boolean;
+  /** A conta tem login? Sem isso a conversa iria parar na tela de entrar. */
+  connected?: (accountId: string) => boolean;
   /** Agente sem limite que não pode trocar sozinho (avisado uma vez por agente). */
   onBlocked?: (plan: SwitchPlan) => void;
   /** Depois de uma falha, quanto esperar antes de tentar o mesmo agente de novo (ms). */
@@ -74,7 +76,7 @@ export class AutoSwitcher {
   check(agents: readonly AgentInfo[], accounts: readonly AccountInfo[], now: number): void {
     const retry = this.opts.retryMs ?? 5 * 60_000;
     const skip = (id: string) => this.busy.has(id) || this.moved.has(id) || now - (this.failedAt.get(id) ?? -Infinity) < retry;
-    for (const plan of planAutoSwitches(agents, accounts, now, skip)) {
+    for (const plan of planAutoSwitches(agents, accounts, now, skip, this.opts.connected)) {
       if (this.opts.eligible && !this.opts.eligible(plan.agentId)) {
         if (!this.warned.has(plan.agentId)) {
           this.warned.add(plan.agentId);

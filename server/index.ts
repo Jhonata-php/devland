@@ -8,7 +8,9 @@ import './env-compat';
 import { McpStore } from './accounts/mcp';
 import { LocalAi, LOCAL_ACCOUNT_DIR } from './ai/local';
 import { setAiAuth } from './ai/openai';
-import { chownSync, existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
+import { asAgent } from './spawn/asagent';
+import { gitPushAllowed, setGitPush } from './accounts/git-permissions';
 import http from 'node:http';
 import { basename, dirname, join } from 'node:path';
 import { codexDirsRefused, isDefaultDir } from './accounts/detect';
@@ -241,8 +243,7 @@ if (config.remote?.cloud && config.codex) {
   for (const raw of (process.env.DEVLAND_CODEX_DIRS ?? '').split(',').map((d) => d.trim()).filter(Boolean)) {
     try {
       if (!existsSync(raw)) {
-        mkdirSync(raw, { recursive: true, mode: 0o700 });
-        if (who) chownSync(raw, who.uid, who.gid);
+        asAgent(() => mkdirSync(raw, { recursive: true, mode: 0o700 }), who);
       }
     } catch {
       // sem permissão: segue como antes (a conta aparece depois de reiniciar)
@@ -315,8 +316,9 @@ const cloud = cloudStore && remoteSessions ? createCloud({ accountAction: async 
       if (hub.current().accounts.find((a) => a.id === id)?.sessions) {
         if (!closeAgents) throw new Error(tr('encerre os agentes desta conta antes de removê-la'));
         const open = hub.current().agents.filter((a) => a.account === id && a.kind === 'main');
-        // Quem já saiu entre a lista e o pedido não impede a remoção.
+        // Os de fora do DevLand (e os do Claude que já saíram) um a um; os terminais daqui, de qualquer ferramenta, juntos.
         for (const a of open) await late.ptys?.stop(a.id).catch((e: unknown) => log.info(`conta ${id}: ${e instanceof Error ? e.message : String(e)}`));
+        if (late.ptys && !(await late.ptys.closeAccount(id))) throw new Error(tr('algum agente desta conta não encerrou; tente de novo'));
       }
       await late.connect.logout(account.provider, account.dir);
       accounts.setState(account.dir, 'removed');
@@ -328,7 +330,7 @@ const cloud = cloudStore && remoteSessions ? createCloud({ accountAction: async 
       warn: (m) => log.warnOnce(`reset-mail:${m}`, m),
       setupCode: process.env.DEVLAND_SETUP_CODE?.trim() || undefined,
       connect: () => late.connect,
-      claudeDirs: () => config.claudeDirs,
+      claudeDirs: () => accounts.allEntries().filter((e) => e.provider === 'claude' && accounts.stateOf(e.dir) !== 'removed').map((e) => e.dir),
       link: linkToken,
     }) : undefined;
 /** O que a requisição remota pode fazer: a lista do usuário (Cloud) ou DEVLAND_REMOTE_ALLOW. */
@@ -337,7 +339,11 @@ const hub = new Hub(office, {
   canAnswer: (req) => (isRemoteRequest(req) ? remoteAllows(req, 'permissions') : isLoopbackHost(req.headers.host)),
 });
 // Notificações push (push/service.ts): no Cloud e no acesso remoto, para avisar o celular mesmo com o DevLand fechado.
-const push = cloud || config.remote ? new PushService({ dir: join(config.dataDir, 'push'), subject: process.env.DEVLAND_PUSH_SUBJECT?.trim() || `mailto:push@${[...config.allowedHosts].find((h) => h.includes('.')) ?? 'devland.example.com'}` }) : undefined;
+const push = cloud || config.remote ? new PushService({ dir: join(config.dataDir, 'push'), subject: process.env.DEVLAND_PUSH_SUBJECT?.trim() || `mailto:push@${[...config.allowedHosts].find((h) => h.includes('.')) ?? 'devland.example.com'}`, may: cloudStore ? (uid) => {
+  const u = cloudStore.get(uid);
+  if (!u) return 'none';
+  return u.role === 'admin' || u.allow.includes('permissions') ? 'answer' : 'see';
+} : undefined }) : undefined;
 if (push) {
   push.load();
   hub.onNotice((n) => {
@@ -553,12 +559,10 @@ const attachments = spawnOn ? new AttachmentStore() : undefined;
 function saveAttachments(id: string, files: readonly Attachment[]): string[] {
   const who = agentRunAs();
   const root = who ? join(who.home, '.devland', 'attachments') : attachmentsRoot();
-  pruneAttachments(root); // anexos de mais de 7 dias saem quando chegam novos
-  if (!who) return writeAttachments(root, id, files);
-  const paths = writeAttachments(root, id, files);
-  if (!paths.length) return paths; // sem anexos nada foi criado: não há o que entregar ao usuário dos agentes
-  for (const p of [join(who.home, '.devland'), root, ...new Set(paths.map((f) => dirname(f))), ...paths]) chownSync(p, who.uid, who.gid);
-  return paths;
+  return asAgent(() => {
+    pruneAttachments(root); // anexos de mais de 7 dias saem quando chegam novos
+    return writeAttachments(root, id, files);
+  }, who);
 }
 const spawnBin = config.inDocker ? undefined : runnableClaudeBin(process.env);
 const spawn = spawnOn
@@ -701,6 +705,7 @@ if (ptys && !(autoSwitchFlag && !isTruthy(autoSwitchFlag))) {
       log.info(text);
       office.noticeSystem(`autoswitch:${p.agentId}`, 'success', text);
     },
+    connected: (id) => !cloud || existsSync(join(accounts.find(id)?.dir ?? '', '.credentials.json')),
     eligible: (agentId) => ptys.list().some((t) => t.agentId === agentId && t.exitedAt === undefined),
     onBlocked: (p) => office.noticeSystem(`autoswitch:${p.agentId}`, 'warn', tr('{0} ficou sem limite. O agente {1} roda fora do DevLand: abra o terminal dele e clique em "Continuar na {2}".', [accountName(p.from), p.agentId, accountName(p.to)])),
     onFailed: (p, err) => log.warn(tr('Não deu para trocar o agente {0} de conta sozinho: {1}', [p.agentId, errMsg(err)])),
@@ -737,6 +742,9 @@ if (cloud && spawnPty && claudeBin && agentUser) {
     ghBin: findExecutable('gh'),
     onCodexDir: (dir) => accounts.setState(dir, undefined),
     onClaudeDir: (dir) => {
+      // A conta nova recebe a mesma permissão de push/merge que as outras já têm.
+      const others = accounts.allEntries().filter((e) => e.provider === 'claude' && e.dir !== dir).map((e) => e.dir);
+      if (gitPushAllowed(others)) setGitPush([dir], true);
       accounts.setState(dir, undefined);
       accounts.addDir(dir);
       ensureUsageTap([dir], usageTapPath);
@@ -802,6 +810,7 @@ process.once('exit', () => browser?.stop());
 const projectSizes = createProjectSizes();
 
 const api = createApiHandler({
+  sealedLocal: !!cloud && !!agentRunAs(),
   preview,
   previewOrigin,
   renameRoom: (id, name) => {
@@ -870,7 +879,7 @@ const api = createApiHandler({
   stats,
   push,
   updates: config.cloudVersion ? Object.assign(updates, { configure: configureVelix }) : updates,
-  remote: config.remote ? { is: isRemoteRequest, allows: remoteAllows, isAdmin: cloud?.isAdmin } : undefined,
+  remote: config.remote ? { is: isRemoteRequest, allows: remoteAllows, isAdmin: cloud?.isAdmin, userId: cloud?.userId } : undefined,
   world: world ? createWorldRoutes(world, worldViewer, worldSocial) : undefined,
 });
 
@@ -1099,7 +1108,12 @@ if (cloud && agentUser && ptys) {
   const recentlyWritten = (sessionId: string): boolean => {
     const path = locateTranscript(join(config.claudeDirs[0] ?? '', 'projects', '-', `${sessionId}.jsonl`), config.claudeDirs);
     try {
-      return !!path && Date.now() - statSync(path).mtimeMs < 3 * 60_000;
+      if (!path) return false;
+      const at = statSync(path).mtimeMs;
+      // No Cloud, o que foi gravado antes de este servidor subir era do container anterior: não há quem o mantenha vivo,
+      // então retoma (senão justamente quem estava trabalhando sumia depois de reimplantar).
+      if (cloud && agentRunAs() && at < Date.now() - process.uptime() * 1000) return false;
+      return Date.now() - at < 3 * 60_000;
     } catch {
       return false;
     }

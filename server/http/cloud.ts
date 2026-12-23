@@ -59,6 +59,7 @@ export interface Cloud {
   api(req: IncomingMessage, res: ServerResponse, url: URL): boolean;
   allows(req: IncomingMessage, feature: RemoteFeature): boolean;
   isAdmin(req: IncomingMessage): boolean;
+  userId(req: IncomingMessage): string | undefined;
   /** Código para criar o admin; undefined depois de usado. */
   setupCode(): string | undefined;
 }
@@ -1048,6 +1049,7 @@ export function createCloud(deps: CloudDeps): Cloud {
       return !!me && allowedOf(me).has(feature);
     },
     isAdmin: (req) => userOf(req)?.role === 'admin',
+    userId: (req) => userOf(req)?.id,
     setupCode: () => code,
   };
 }

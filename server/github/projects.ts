@@ -16,6 +16,8 @@ export interface ProjectInfo {
   dirty: number;
   /** Commits ainda não enviados (à frente do upstream); null = sem upstream. */
   ahead: number | null;
+  /** Commits no GitHub que ainda não foram puxados (conforme o último git fetch); null = sem upstream. */
+  behind: number | null;
   lastCommitAt: number;
   lastCommit: string;
   /** Endereço do repositório no GitHub (https), quando o origin é do GitHub. */
@@ -53,13 +55,14 @@ export function commitsPerDay(timestamps: readonly number[], now: number, days =
 
 export async function projectInfo(dir: string, now = Date.now(), run: Run = defaultRun): Promise<ProjectInfo | null> {
   if (!existsSync(join(dir, '.git'))) return null;
-  const [branch, status, last, log, remote, ahead] = await Promise.all([
+  const [branch, status, last, log, remote, ahead, behind] = await Promise.all([
     run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], dir),
     run('git', ['status', '--porcelain'], dir),
     run('git', ['log', '-1', '--format=%ct%x09%s'], dir),
     run('git', ['log', '--all', `--since=${ACTIVITY_DAYS} days ago`, '--format=%ct'], dir),
     run('git', ['remote', 'get-url', 'origin'], dir),
     run('git', ['rev-list', '--count', '@{upstream}..HEAD'], dir),
+    run('git', ['rev-list', '--count', 'HEAD..@{upstream}'], dir),
   ]);
   if (branch === null) return null;
   const [at, ...subject] = (last ?? '').trim().split('\t');
@@ -69,6 +72,7 @@ export async function projectInfo(dir: string, now = Date.now(), run: Run = defa
     branch: branch.trim(),
     dirty: (status ?? '').split('\n').filter((l) => l.trim()).length,
     ahead: ahead === null ? null : Number(ahead.trim()) || 0,
+    behind: behind === null ? null : Number(behind.trim()) || 0,
     lastCommitAt: Number(at) * 1000 || 0,
     lastCommit: subject.join('\t').slice(0, 140),
     url: remote ? githubUrl(remote) : undefined,
@@ -91,8 +95,20 @@ export async function githubUser(ghBin: string | undefined, run: Run = defaultRu
   return login ? { login, name: name || login, avatar: avatar ?? '' } : null;
 }
 
+const fetchedAt = new Map<string, number>();
+const FETCH_EVERY_MS = 5 * 60_000;
+
+/** git fetch em segundo plano (no máximo a cada 5 min por pasta): sem isso não se sabe o que há para baixar. */
+export function refreshRemotes(dirs: readonly string[], now = Date.now(), run: Run = slowRun): void {
+  for (const dir of dirs.slice(0, 30)) {
+    if (now - (fetchedAt.get(dir) ?? 0) < FETCH_EVERY_MS || !existsSync(join(dir, '.git'))) continue;
+    fetchedAt.set(dir, now);
+    void run('git', ['fetch', '--quiet', '--no-tags'], dir);
+  }
+}
+
 /** git pull --ff-only (só avança; nunca faz merge nem perde nada). */
-export async function pull(dir: string, run: Run = defaultRun): Promise<boolean> {
+export async function pull(dir: string, run: Run = slowRun): Promise<boolean> {
   return (await run('git', ['pull', '--ff-only'], dir)) !== null;
 }
 
@@ -160,7 +176,7 @@ export async function pushBranch(dir: string, message: string | undefined, run: 
 }
 
 /** Envia a branch atual e abre o PR com o título e a descrição dos commits. Nunca na branch principal. */
-export async function createPr(dir: string, ghBin: string | undefined, run: Run = defaultRun): Promise<string> {
+export async function createPr(dir: string, ghBin: string | undefined, run: Run = slowRun): Promise<string> {
   if (!ghBin) throw new Error('gh');
   const branch = (await run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], dir))?.trim();
   if (!branch || branch === 'HEAD' || branch === 'main' || branch === 'master') throw new Error('main');

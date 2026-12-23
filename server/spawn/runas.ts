@@ -25,8 +25,15 @@ export function agentRunAs(env: NodeJS.ProcessEnv = process.env): RunAs | undefi
   return { uid, gid, home, user };
 }
 
+/** Segredos e ajustes que são do servidor: os agentes (e quem usa o terminal) não os recebem. */
+const SERVER_ONLY = /^(NODE_ENV|OPENAI_API_KEY|SMTP_\w+|(DEVLAND|HABBLAUD)_(VELIX_\w+|SETUP_CODE|LINK_TOKEN|AI_TOKEN))$/;
+
+export function agentEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([k]) => !SERVER_ONLY.test(k)));
+}
+
 /** Opções do child_process/node-pty para rodar como o usuário dos agentes (vazio sem ele). */
 export function runAsOptions(env: NodeJS.ProcessEnv, runAs: RunAs | undefined = agentRunAs()): { uid?: number; gid?: number; env: NodeJS.ProcessEnv } {
   if (!runAs) return { env };
-  return { uid: runAs.uid, gid: runAs.gid, env: { ...env, HOME: runAs.home, USER: runAs.user, LOGNAME: runAs.user } };
+  return { uid: runAs.uid, gid: runAs.gid, env: { ...agentEnv(env), HOME: runAs.home, USER: runAs.user, LOGNAME: runAs.user } };
 }

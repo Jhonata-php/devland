@@ -44,6 +44,8 @@ describe('prévia em domínio próprio', () => {
     expect(r.status).toBe(200);
     expect(r.headers.get('x-frame-options')).toBeNull();
     expect(await r.text()).toBe('app:/_next/x.js?a=1:sessao=abc');
+    // Só o cookie da prévia (o caso comum): antes o repasse lançava e derrubava o servidor.
+    expect(await (await fetch(`${base}/`, { headers: { cookie } })).text()).toBe('app:/:');
     expect((await fetch(`${base}/__devland/open?t=1234/1.${'0'.repeat(32)}`, { redirect: 'manual' })).status).toBe(403);
   });
 });

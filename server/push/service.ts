@@ -27,6 +27,8 @@ export interface PushServiceOptions {
   /** "mailto:" ou https que identifica quem manda (o servidor de push pode usar para contato). */
   subject: string;
   fetchFn?: typeof fetch;
+  /** Cloud: o que a pessoa pode receber hoje. 'none' = não existe mais; 'answer' = também os botões Permitir/Negar. */
+  may?: (userId: string) => 'none' | 'see' | 'answer';
 }
 
 export class PushService {
@@ -62,12 +64,12 @@ export class PushService {
     return this.subs.length;
   }
 
-  subscribe(raw: unknown): { ok: true } | { ok: false; error: string } {
+  subscribe(raw: unknown, userId?: string): { ok: true } | { ok: false; error: string } {
     const r = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
     const keys = (r.keys && typeof r.keys === 'object' ? r.keys : {}) as Record<string, unknown>;
     const sub = { endpoint: String(r.endpoint ?? ''), p256dh: String(keys.p256dh ?? ''), auth: String(keys.auth ?? '') };
     if (!isSub(sub)) return { ok: false, error: tr('assinatura de notificação inválida') };
-    this.subs = [...this.subs.filter((s) => s.endpoint !== sub.endpoint), sub].slice(-MAX_SUBS);
+    this.subs = [...this.subs.filter((s) => s.endpoint !== sub.endpoint), userId ? { ...sub, userId } : sub].slice(-MAX_SUBS);
     return this.save();
   }
 
@@ -82,13 +84,23 @@ export class PushService {
   }
 
   /** Como notify, mas diz também quantos aparelhos estão assinados e o status HTTP de quem recusou (para o teste explicar). */
-  async notifyDetailed(msg: PushMessage): Promise<{ sent: number; subscribed: number; failed: number[] }> {
+  async notifyDetailed(msg: PushMessage, onlyUser?: string): Promise<{ sent: number; subscribed: number; failed: number[] }> {
     let sent = 0;
     const failed: number[] = [];
-    const subscribed = this.subs.length;
+    const may = this.o.may;
     const gone = new Set<string>();
+    const targets = this.subs.flatMap((s) => {
+      if (onlyUser && s.userId !== onlyUser) return [];
+      if (!may) return [{ s, msg }];
+      const can = s.userId ? may(s.userId) : 'none';
+      if (can === 'none') return [];
+      if (can === 'answer') return [{ s, msg }];
+      const { permissionId: _id, labels: _labels, ...plain } = msg;
+      return [{ s, msg: plain }];
+    });
+    const subscribed = targets.length;
     await Promise.all(
-      this.subs.map(async (s) => {
+      targets.map(async ({ s, msg }) => {
         const out = await sendPush(s, msg, this.keys, this.o.subject, this.o.fetchFn);
         if (out === 'sent') sent++;
         else {
