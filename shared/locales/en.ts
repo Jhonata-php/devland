@@ -4972,4 +4972,12 @@ export const EN: Readonly<Record<string, string>> = {
   "há commits aqui e no GitHub (as duas versões divergiram)": "there are commits both here and on GitHub (the two versions diverged)",
   "há arquivos alterados sem commit que o GitHub também mudou": "there are uncommitted changed files that GitHub also changed",
   "o git recusou a atualização": "git refused the update",
+  "o repositório no GitHub não tem branch principal": "the GitHub repository has no main branch",
+  "você está em outra branch, com trabalho que não está na principal": "you are on another branch, with work that is not on the main one",
+  "o que você alterou aqui conflita com o que mudou no GitHub": "what you changed here conflicts with what changed on GitHub",
+  "Traz a última versão da branch principal do GitHub, sem apagar o que você alterou": "Brings the latest version of the main GitHub branch without deleting what you changed",
+  "Usar a versão do GitHub": "Use the GitHub version",
+  "Deixar {0} igual à branch principal do GitHub? O que você alterou sai da pasta, mas fica guardado: sem commit no git stash e os commits numa branch devland-backup.": "Make {0} identical to the main GitHub branch? Your changes leave the folder but are kept: uncommitted ones in git stash and commits in a devland-backup branch.",
+  "Menu": "Menu",
+  "Sistema": "System",
 };

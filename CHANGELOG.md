@@ -12,6 +12,9 @@ do meio (0.**3**.0).
 
 ### Melhorado
 
+- **Barra lateral nova:** páginas em grupos, ícones destacados, botão **Novo agente** no alto e perfil em cartão.
+- **Menu no celular:** abas maiores (Início, Agentes, Conversas e Mapa) e um botão **Menu** com as outras páginas, o perfil e as configurações.
+- **Puxar (GitHub):** traz a última versão da branch principal mesmo com commits ou alterações só aqui. Se houver conflito, nada muda, e dá para escolher a versão do GitHub (o que havia fica guardado).
 - **Conversa no celular.** O "voltar" do aparelho vai da conversa para a lista, o teclado não cobre mais a conversa, os botões de permissão ficam à vista e um botão leva às mensagens novas.
 - **Parar** o agente pela conversa e **ver o diff** de cada edição ao tocar nela.
 - **Contas:** agora dá para renomear cada conta, e conectar ou remover uma conta tem animação.

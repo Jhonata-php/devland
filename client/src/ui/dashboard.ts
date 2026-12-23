@@ -57,6 +57,14 @@ const PAGES: { id: DashPage; icon: string; label: () => string; short?: () => st
   { id: 'ai', icon: ICONS.terminal, label: () => tr('IA local'), short: () => tr('IA'), side: true },
 ];
 /** Chave do menu recolhido (preferência só deste navegador). */
+/** Grupos da barra lateral. */
+const GROUPS: [() => string, DashPage[]][] = [
+  [() => tr('Escritório'), ['home', 'map', 'agents', 'chats']],
+  [() => tr('Projetos'), ['github', 'accounts']],
+  [() => tr('Sistema'), ['connectors', 'plugins', 'people', 'ai']],
+];
+/** Abas de baixo no celular; as outras páginas ficam no Menu. */
+const BAR: DashPage[] = ['home', 'agents', 'chats', 'map'];
 const COLLAPSE_KEY = 'devland:dash-collapsed';
 /** A página aberta: ao recarregar, o Painel volta para ela (não para a Visão geral). */
 const PAGE_KEY = 'devland:dash-page';
@@ -82,6 +90,8 @@ export class Dashboard implements UiComponent {
   private readonly main: HTMLElement;
   private readonly nav: HTMLElement;
   private readonly tabs: HTMLElement;
+  /** Celular: o menu lateral, aberto pelo botão Menu das abas. */
+  private readonly sheet: HTMLDialogElement;
   private lastKey = '';
   private shown: DashPage | null = null;
   private readonly pluginsBtn: HTMLButtonElement;
@@ -131,8 +141,11 @@ export class Dashboard implements UiComponent {
     this.el = h('div', { class: 'dash', hidden: true },
       h('aside', { class: 'dash-side' }, brand, this.nav, h('div', { class: 'dash-grow' }), tools, this.meEl),
       h('div', { class: 'dash-body' }, this.top, this.ptr, this.main), this.tabs);
+    this.sheet = h('dialog', { class: 'dash-sheet', attrs: { 'aria-label': tr('Menu') } }) as HTMLDialogElement;
+    // Toque fora (no fundo) fecha.
+    this.sheet.addEventListener('click', (e) => { if (e.target === this.sheet) this.sheet.close(); });
     this.search = new SearchPalette(() => this.searchItems());
-    this.el.append(this.search.el);
+    this.el.append(this.search.el, this.sheet);
     addEventListener('keydown', (e) => {
       if (this.el.hidden || !(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'k') return;
       e.preventDefault();
@@ -202,15 +215,14 @@ export class Dashboard implements UiComponent {
     const working = agents.filter((a) => a.status === 'working' || a.status === 'shell').length;
     const waiting = agents.filter((a) => a.status === 'waiting').length;
     const page = PAGES.find((p) => p.id === this.page)!;
-    const chats = h('button', { class: `dash-btn${this.page === 'chats' ? ' is-on' : ''}`, type: 'button', on: { click: () => this.go('chats') } }, icon(ICONS.feed), h('span', { class: 'dash-hide-sm', text: tr('Conversas') }), waiting ? h('em', { class: 'dash-count', text: String(waiting) }) : null);
+    const chats = h('button', { class: `dash-btn dash-hide-sm${this.page === 'chats' ? ' is-on' : ''}`, type: 'button', on: { click: () => this.go('chats') } }, icon(ICONS.feed), h('span', { class: 'dash-hide-sm', text: tr('Conversas') }), waiting ? h('em', { class: 'dash-count', text: String(waiting) }) : null);
     const find = h('button', { class: 'dash-btn dash-find', type: 'button', title: tr('Buscar (⌘K)'), attrs: { 'aria-label': tr('Buscar') }, on: { click: () => this.search.open() } }, icon(ICONS.search), h('span', { class: 'dash-hide-sm', text: tr('Buscar') }), h('kbd', { class: 'dash-hide-sm', text: '⌘K' }));
     const deliveries = h('button', { class: 'dash-btn', type: 'button', title: tr('Entregas: o que os agentes terminaram'), on: { click: () => this.act.openDeliveries() } }, icon(ICONS.delivery), h('span', { class: 'dash-hide-sm', text: tr('Entregas') }));
-        const settings = h('button', { class: 'dash-btn dash-only-sm', type: 'button', attrs: { 'aria-label': tr('Configurações') }, on: { click: () => this.act.openSettings() } }, icon(ICONS.settings));
     this.top.replaceChildren(
       h('img', { class: 'dash-only-sm dash-top__logo', attrs: { src: '/assets/brand/logo-mark.png', srcset: '/assets/brand/logo-mark@4x.png 4x', alt: BRAND, width: 28, height: 28 } }),
       h('div', { class: 'dash-top__title' }, h('b', { text: page.label() }),
         h('span', { class: 'dash-live dash-hide-sm' }, h('i', { class: working ? 'is-on' : '' }), h('span', { text: working ? tr('{0} trabalhando', [working]) : tr('Ninguém trabalhando agora') }))),
-      h('div', { class: 'dash-top__act' }, this.updateBtn(), this.quota(), find, chats, deliveries, settings, this.newBtn(true)));
+      h('div', { class: 'dash-top__act' }, this.updateBtn(), this.quota(), find, chats, deliveries, this.newBtn(true)));
   }
 
   /** Versão nova: o selo da barra do topo do escritório não aparece no painel, então o aviso fica aqui. */
@@ -280,6 +292,7 @@ export class Dashboard implements UiComponent {
   }
 
   go(page: DashPage): void {
+    this.sheet.close();
     try {
       localStorage.setItem(PAGE_KEY, page);
     } catch { /* sem armazenamento: só nesta visita */ }
@@ -332,15 +345,31 @@ export class Dashboard implements UiComponent {
     const waiting = this.agents().filter((a) => a.status === 'waiting').length;
     const make = (cls: string) => PAGES.map((p) => {
       return h('button', { class: `${cls}${p.id === this.page ? ' is-on' : ''}`, type: 'button', title: p.label(), attrs: { 'aria-current': p.id === this.page ? 'page' : undefined }, on: { click: () => this.go(p.id) } },
-        icon(p.icon), h('span', { text: cls === 'dash-tab' && p.short ? p.short() : p.label() }), p.id === 'chats' && waiting ? h('em', { text: String(waiting) }) : null);
+        icon(p.icon), h('span', { text: cls !== 'dash-nav__item' && p.short ? p.short() : p.label() }), p.id === 'chats' && waiting ? h('em', { text: String(waiting) }) : null);
     });
     // Perfil no pé do menu (só no Cloud, onde há login).
     this.meEl.hidden = !this.me;
     if (this.me) this.meEl.replaceChildren(h('span', { class: 'dash-av', text: initials(this.me.name) }), h('span', { class: 'dash-me__txt' }, h('b', { text: this.me.name }), h('small', { text: this.me.email ?? (this.me.role === 'admin' ? tr('Admin') : tr('Usuário')) })),
       h('button', { class: 'dash-link', type: 'button', text: tr('Sair'), on: { click: () => void this.logout() } }));
-    this.nav.replaceChildren(...make('dash-nav__item'));
-    // Celular: só as páginas principais nas abas; Pessoas e IA local ficam na página Mais (Visão geral tem os atalhos).
-    this.tabs.replaceChildren(...make('dash-tab').filter((_, i) => !PAGES[i]!.side));
+    // Barra lateral: Novo agente no alto e as páginas em grupos.
+    const items = make('dash-nav__item');
+    const count = this.agents().length;
+    if (count) items[PAGES.findIndex((p) => p.id === 'agents')]!.append(h('small', { text: String(count) }));
+    this.nav.replaceChildren(
+      ...(this.act.canSpawn() ? [h('button', { class: 'dash-nav__new', type: 'button', title: tr('Novo agente'), on: { click: () => this.act.newAgent() } }, icon(ICONS.newAgent), h('span', { text: tr('Novo agente') }))] : []),
+      ...GROUPS.flatMap(([label, ids]) => [h('p', { class: 'dash-nav__group', text: label() }), ...ids.map((id) => items[PAGES.findIndex((p) => p.id === id)]!)]));
+    // Celular: as quatro páginas do dia a dia nas abas; o resto (e o perfil) no menu.
+    const inBar = (id: DashPage) => BAR.includes(id);
+    const tabs = make('dash-tab');
+    const menu = h('button', { class: `dash-tab${inBar(this.page) ? '' : ' is-on'}`, type: 'button', attrs: { 'aria-haspopup': 'dialog' }, on: { click: () => this.sheet.showModal() } }, icon(ICONS.sidebar), h('span', { text: tr('Menu') }));
+    this.tabs.replaceChildren(...BAR.map((id) => tabs[PAGES.findIndex((p) => p.id === id)]!), menu);
+    const close = () => this.sheet.close();
+    this.sheet.replaceChildren(h('div', { class: 'dash-sheet__box' },
+      h('span', { class: 'dash-sheet__grip', attrs: { 'aria-hidden': 'true' } }),
+      this.me ? h('div', { class: 'dash-sheet__me' }, h('span', { class: 'dash-av', text: initials(this.me.name) }), h('span', {}, h('b', { text: this.me.name }), h('small', { text: this.me.email ?? '' })),
+        h('button', { class: 'dash-btn', type: 'button', text: tr('Sair'), on: { click: () => void this.logout() } })) : null,
+      h('div', { class: 'dash-sheet__grid' }, ...make('dash-sheet__item').filter((_, i) => !inBar(PAGES[i]!.id))),
+      h('button', { class: 'dash-btn dash-sheet__wide', type: 'button', on: { click: () => { close(); this.act.openSettings(); } } }, icon(ICONS.settings), h('span', { text: tr('Configurações') }))));
   }
 
   /** Abre a conversa com o agente na página Conversas (encaixada no conteúdo, sem sair do painel). */

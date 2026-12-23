@@ -4973,4 +4973,12 @@ export const ES: Readonly<Record<string, string>> = {
   "há commits aqui e no GitHub (as duas versões divergiram)": "hay commits aquí y en GitHub (las dos versiones divergieron)",
   "há arquivos alterados sem commit que o GitHub também mudou": "hay archivos modificados sin commit que GitHub también cambió",
   "o git recusou a atualização": "git rechazó la actualización",
+  "o repositório no GitHub não tem branch principal": "el repositorio en GitHub no tiene rama principal",
+  "você está em outra branch, com trabalho que não está na principal": "estás en otra rama, con trabajo que no está en la principal",
+  "o que você alterou aqui conflita com o que mudou no GitHub": "lo que cambiaste aquí entra en conflicto con lo que cambió en GitHub",
+  "Traz a última versão da branch principal do GitHub, sem apagar o que você alterou": "Trae la última versión de la rama principal de GitHub sin borrar lo que cambiaste",
+  "Usar a versão do GitHub": "Usar la versión de GitHub",
+  "Deixar {0} igual à branch principal do GitHub? O que você alterou sai da pasta, mas fica guardado: sem commit no git stash e os commits numa branch devland-backup.": "¿Dejar {0} igual a la rama principal de GitHub? Tus cambios salen de la carpeta, pero quedan guardados: sin commit en git stash y los commits en una rama devland-backup.",
+  "Menu": "Menú",
+  "Sistema": "Sistema",
 };

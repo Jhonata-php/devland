@@ -25,7 +25,7 @@ import type { PluginStore } from '../plugins/store';
 import type { LocalAi } from '../ai/local';
 import { handleOpenAi } from '../ai/openai';
 import { mcpCatalog, type McpStore } from '../accounts/mcp';
-import { createPr, githubUser, listProjects, mergePr, projectDetail, projectInfo, pull, pushBranch, refreshRemotes, ACTIVITY_DAYS } from '../github/projects';
+import { createPr, githubUser, listProjects, mergePr, projectDetail, projectInfo, pull, useRemote, pushBranch, refreshRemotes, ACTIVITY_DAYS } from '../github/projects';
 import { addDays } from '../../shared/daystats';
 import type { DevRunner } from '../preview/devrun';
 import { parsePort, type Preview } from './preview';
@@ -789,7 +789,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       return true;
     }
     if (path === '/api/dash/pull' && method === 'POST') {
-      // git pull --ff-only num projeto da lista: só quem administra (Cloud) ou o próprio computador.
+      // Puxar (ou usar a versão do GitHub) num projeto da lista: só quem administra (Cloud) ou o próprio computador.
       const admin = isRemote(req) ? !!deps.remote?.isAdmin?.(req) : isLoopbackHost(req.headers.host);
       if (!admin) sendJson(res, 403, { error: tr('Só admin.') });
       else
@@ -797,16 +797,17 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
           .then(async (b) => {
             const dir = String((b as { path?: unknown }).path ?? '');
             if (!(deps.projectDirs?.() ?? []).includes(dir)) return sendJson(res, 400, { error: tr('projeto desconhecido') });
-            const why = await pull(dir);
+            const why = await ((b as { force?: unknown }).force === true ? useRemote(dir) : pull(dir));
             if (!why) return sendJson(res, 200, { ok: true });
             const error = {
-              upstream: tr('a branch atual não está ligada a uma branch do GitHub'),
               fetch: tr('não deu para falar com o GitHub (confira a conta conectada e o acesso ao repositório)'),
-              diverged: tr('há commits aqui e no GitHub (as duas versões divergiram)'),
-              dirty: tr('há arquivos alterados sem commit que o GitHub também mudou'),
+              noremote: tr('o repositório no GitHub não tem branch principal'),
+              branch: tr('você está em outra branch, com trabalho que não está na principal'),
+              conflict: tr('o que você alterou aqui conflita com o que mudou no GitHub'),
               other: tr('o git recusou a atualização'),
             }[why];
-            sendJson(res, 409, { error });
+            // canForce: faz sentido oferecer "usar a versão do GitHub".
+            sendJson(res, 409, { error, canForce: why === 'branch' || why === 'conflict' || why === 'other' });
           })
           .catch((err) => fail(res, err));
       return true;

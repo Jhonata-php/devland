@@ -107,16 +107,72 @@ export function refreshRemotes(dirs: readonly string[], now = Date.now(), run: R
   }
 }
 
-export type PullFail = 'upstream' | 'fetch' | 'diverged' | 'dirty' | 'other';
+export type PullFail = 'fetch' | 'noremote' | 'branch' | 'conflict' | 'other';
 
-/** git pull --ff-only (só avança; nunca faz merge nem perde nada). Se não der, diz o motivo (null = atualizou). */
+type Git = (...args: string[]) => Promise<string | null>;
+
+/** Atualiza as referências do GitHub e diz a branch principal de lá. */
+async function fetchBase(git: Git): Promise<{ base: string } | { why: PullFail }> {
+  if ((await git('fetch', '--prune', 'origin')) === null) return { why: 'fetch' };
+  const head = (await git('symbolic-ref', '--short', 'refs/remotes/origin/HEAD'))?.trim().replace(/^origin\//, '');
+  for (const base of head ? [head] : ['main', 'master']) {
+    if ((await git('rev-parse', '--verify', '--quiet', `origin/${base}`)) !== null) return { base };
+  }
+  return { why: 'noremote' };
+}
+
+/**
+ * Traz a última versão da branch principal do GitHub para a pasta, sem perder nada: avança; se há commits só daqui,
+ * eles vão para cima da versão nova; o que está sem commit é guardado e devolvido. Em conflito, volta como estava.
+ * Numa outra branch, só troca para a principal se não houver nada só nela. Devolve o motivo (null = atualizou).
+ */
 export async function pull(dir: string, run: Run = slowRun): Promise<PullFail | null> {
-  if ((await run('git', ['pull', '--ff-only'], dir)) !== null) return null;
-  if ((await run('git', ['rev-parse', '--abbrev-ref', '@{upstream}'], dir)) === null) return 'upstream';
-  if ((await run('git', ['fetch', '--quiet', '--no-tags'], dir)) === null) return 'fetch';
-  const count = async (range: string) => Number((await run('git', ['rev-list', '--count', range], dir))?.trim()) || 0;
-  if ((await count('@{upstream}..HEAD')) && (await count('HEAD..@{upstream}'))) return 'diverged';
-  return (await run('git', ['status', '--porcelain'], dir))?.trim() ? 'dirty' : 'other';
+  const git: Git = (...args) => run('git', args, dir);
+  const found = await fetchBase(git);
+  if ('why' in found) return found.why;
+  const { base } = found;
+  const target = `origin/${base}`;
+  const dirty = async () => !!(await git('status', '--porcelain', '--untracked-files=no'))?.trim();
+  if ((await git('rev-parse', '--abbrev-ref', 'HEAD'))?.trim() !== base) {
+    if ((await dirty()) || (await git('merge-base', '--is-ancestor', 'HEAD', target)) === null) {
+      await git('fetch', 'origin', `${base}:${base}`); // ao menos a main local fica em dia
+      return 'branch';
+    }
+    if ((await git('checkout', base)) === null) return 'other';
+  }
+  if ((await git('merge', '--ff-only', target)) !== null) return null;
+  const before = (await git('rev-parse', 'HEAD'))?.trim();
+  if (!before) return 'other';
+  const stashed = await dirty();
+  if (stashed && (await git('stash', 'push', '--quiet')) === null) return 'other';
+  const rebased = (await git('rebase', '--rebase-merges', target)) !== null;
+  if (!rebased) await git('rebase', '--abort');
+  if (stashed && (await git('stash', 'pop', '--quiet')) === null) {
+    // A alteração sem commit não encaixa na versão nova: volta tudo ao que era (ela continua no stash até aqui).
+    await git('reset', '--hard', before);
+    await git('stash', 'pop', '--quiet');
+    return 'conflict';
+  }
+  return rebased ? null : 'conflict';
+}
+
+/**
+ * Deixa a pasta igual à branch principal do GitHub, a pedido da pessoa. O que havia só aqui continua guardado: o que
+ * estava sem commit no `git stash` e os commits em branches `devland-backup-…`.
+ */
+export async function useRemote(dir: string, run: Run = slowRun, now = Date.now()): Promise<PullFail | null> {
+  const git: Git = (...args) => run('git', args, dir);
+  const found = await fetchBase(git);
+  if ('why' in found) return found.why;
+  const { base } = found;
+  const target = `origin/${base}`;
+  const name = `devland-backup-${new Date(now).toISOString().replace(/\D/g, '').slice(0, 14)}`;
+  for (const [ref, backup] of [['HEAD', name], [base, `${name}-${base}`]] as const) {
+    const exists = (await git('rev-parse', '--verify', '--quiet', ref)) !== null;
+    if (exists && (await git('merge-base', '--is-ancestor', ref, target)) === null && (await git('branch', backup, ref)) === null) return 'other';
+  }
+  if ((await git('status', '--porcelain'))?.trim() && (await git('stash', 'push', '--include-untracked', '--quiet', '-m', name)) === null) return 'other';
+  return (await git('checkout', '-B', base, target)) === null ? 'other' : null;
 }
 
 export interface ProjectDetail {
@@ -159,7 +215,11 @@ export async function projectDetail(dir: string, ghBin: string | undefined, run:
 /** `git push` pode levar mais que os 8 s dos outros comandos. */
 const slowRun: Run = (file, args, cwd) =>
   new Promise((ok) => {
-    execFile(file, args, { cwd, timeout: 90_000, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, ...runAsOptions(process.env) }, (err, stdout) => ok(err ? null : stdout));
+    execFile(file, args, { cwd, timeout: 90_000, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024, ...runAsOptions(process.env) }, (err, stdout, stderr) => {
+      // O motivo de verdade fica no log do servidor (o fetch em segundo plano e o pull).
+      if (err && (args[0] === 'fetch' || args[0] === 'checkout' || args[0] === 'merge')) console.warn(`[devland] git ${args.join(' ')} em ${cwd}: ${String(stderr).trim().slice(-300)}`);
+      ok(err ? null : stdout);
+    });
   });
 
 /**
