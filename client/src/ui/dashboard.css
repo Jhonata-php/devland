@@ -1478,3 +1478,10 @@ html.theme-light .dash .dash-sheet[open] { background: #f7f6f3; }
   .dash.is-collapsed .dash-nav__item { padding: 5px 0; }
   .dash.is-collapsed .dash-nav__item.is-on::before { left: -10px; }
 }
+
+/* ---------- puxar automático ---------- */
+.dash .dash-autopull__head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
+.dash .dash-autopull__head > div { flex: 1 1 220px; display: grid; gap: 2px; }
+.dash .dash-autopull select { min-height: 40px; padding: 0 12px; border: 1px solid var(--d-line2); border-radius: 10px; background: var(--d-card2); color: var(--d-txt); font: inherit; }
+.dash .dash-autopull p { margin: 10px 0 0; font-size: 13px; }
+@media (max-width: 600px) { .dash .dash-autopull select { width: 100%; } }

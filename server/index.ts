@@ -6,6 +6,7 @@
 import { startPreviewHost } from './http/preview-host';
 import './env-compat';
 import { McpStore } from './accounts/mcp';
+import { AutoPull } from './github/autopull';
 import { LocalAi, LOCAL_ACCOUNT_DIR } from './ai/local';
 import { setAiAuth } from './ai/openai';
 import { existsSync, mkdirSync, rmSync, statSync } from 'node:fs';
@@ -758,6 +759,21 @@ if (cloud && spawnPty && claudeBin && agentUser) {
   });
 }
 
+/** Pastas de projeto conhecidas: as salas do escritório e, no Cloud, as de /workspace. */
+function projectDirs(): string[] {
+  return [...hub.current().rooms.map((r) => r.path), ...(cloud ? workspaceFolders(WORKSPACE).map((f) => f.path) : [])].filter((p) => p !== WORKSPACE);
+}
+const autoPull = new AutoPull({
+  file: join(config.dataDir, 'autopull.json'),
+  dirs: projectDirs,
+  isBusy: (dir) => {
+    const { rooms, agents: open } = hub.current();
+    const inside = new Set(rooms.filter((r) => r.path === dir || r.path.startsWith(`${dir}/`)).map((r) => r.id));
+    return open.some((a) => inside.has(a.roomId) && (a.status === 'working' || a.status === 'shell' || a.status === 'waiting'));
+  },
+});
+setInterval(() => void autoPull.tick().catch((e: unknown) => log.info(`autopull: ${e instanceof Error ? e.message : String(e)}`)), 60_000).unref();
+
 if (config.demo) office.setDemo(true);
 // As fontes síncronas (a do Claude Code) terminam o boot aqui, antes de o hub começar a transmitir.
 void agents.start();
@@ -844,7 +860,8 @@ const api = createApiHandler({
   localAi,
   mcp: claudeBin ? new McpStore(claudeBin, () => accounts.entriesOf('claude').map((a) => a.dir), join(config.dataDir, 'mcp-names.json')) : undefined,
   ghBin: findExecutable('gh'),
-  projectDirs: () => [...hub.current().rooms.map((r) => r.path), ...(cloud ? workspaceFolders(WORKSPACE).map((f) => f.path) : [])].filter((p) => p !== WORKSPACE),
+  projectDirs,
+  autoPull,
   devRunner,
   resumeWithMessage: ptys ? (id, text) => ptys.sendMessage(id, withPreviewHint(text)) : undefined,
   onPreviewFail: (reason) => office.noticeSystem('preview-fail', 'warn', tr('🌐 A prévia não abriu: {0}', [reason])),

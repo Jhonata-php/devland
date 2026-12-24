@@ -7,7 +7,7 @@ import { h } from './dom';
 import { formatTokens, relativeTime } from './format';
 
 export interface Project { name: string; path: string; branch: string; dirty: number; ahead: number | null; behind: number | null; lastCommitAt: number; lastCommit: string; url?: string; commits: number[] }
-export interface Activity { days: { day: string; tokens: number; workMs: number; sessions: number }[]; projects: Project[]; github: { login: string; name: string; avatar: string } | null; ghAvailable: boolean; tokensByProject?: { name: string; tokens: number }[] }
+export interface Activity { days: { day: string; tokens: number; workMs: number; sessions: number }[]; projects: Project[]; github: { login: string; name: string; avatar: string } | null; ghAvailable: boolean; tokensByProject?: { name: string; tokens: number }[]; autoPull?: { minutes: number; lastRunAt: number; busy: string[]; failed: { name: string; why: string }[] } }
 interface Detail { files: { status: string; path: string }[]; diff: string; truncated: boolean; prs: { number: number; title: string; branch: string; url: string; draft: boolean; checks: 'ok' | 'fail' | 'pending' | 'none' }[] }
 
 /** Barras horizontais (uma série): nome, barra e valor em texto ao lado. */
@@ -100,7 +100,7 @@ export class GithubData {
 
   key(): string {
     const d = this.data;
-    return d ? `${d.projects.map((p) => `${p.path}:${p.dirty}:${p.ahead}:${p.behind}:${p.lastCommitAt}`).join(',')}|${d.days.map((x) => x.tokens).join(',')}|${d.github?.login}|${this.msg}|${this.failed.map((x) => x.path)}|${this.remote?.length}|${this.open}|${[...this.details.keys()].join(',')}` : `-${this.err}`;
+    return d ? `${d.projects.map((p) => `${p.path}:${p.dirty}:${p.ahead}:${p.behind}:${p.lastCommitAt}`).join(',')}|${d.days.map((x) => x.tokens).join(',')}|${d.github?.login}|${this.msg}|${d.autoPull?.minutes}|${d.autoPull?.lastRunAt}|${this.failed.map((x) => x.path)}|${this.remote?.length}|${this.open}|${[...this.details.keys()].join(',')}` : `-${this.err}`;
   }
 
   active(on: boolean): void {
@@ -169,6 +169,23 @@ export class GithubData {
       this.msg = (e as Error).message;
     }
     await this.load();
+  }
+
+  /** "Puxar automático": o intervalo e o resultado da última volta. */
+  private autoCard(a: NonNullable<Activity['autoPull']>): HTMLElement {
+    const options: [number, string][] = [[0, tr('Desligado')], [15, tr('A cada 15 minutos')], [30, tr('A cada 30 minutos')], [60, tr('A cada hora')], [360, tr('A cada 6 horas')], [1440, tr('Uma vez por dia')]];
+    const select = h('select', { attrs: { 'aria-label': tr('Puxar automático') }, on: { change: (e: Event) => {
+      const el = e.target as HTMLSelectElement;
+      el.blur();
+      void this.post('/api/dash/autopull', { minutes: Number(el.value) }).catch((err: Error) => (this.msg = err.message)).finally(() => void this.load());
+    } } }, ...options.map(([v, text]) => h('option', { attrs: { value: v, selected: v === a.minutes }, text })));
+    const status = !a.minutes ? tr('Traz a última versão da branch principal sozinho. Pasta com agente trabalhando fica para a volta seguinte.')
+      : !a.lastRunAt ? tr('A primeira volta começa em instantes.')
+      : tr('Última vez {0}.', [relativeTime(a.lastRunAt, Date.now())]);
+    return h('section', { class: 'dash-card dash-autopull' },
+      h('div', { class: 'dash-autopull__head' }, h('div', {}, h('b', { text: tr('Puxar automático') }), h('small', { class: 'dash-muted', text: status })), select),
+      a.busy.length ? h('p', { class: 'dash-muted', text: tr('Com agente trabalhando, ficaram para depois: {0}.', [a.busy.join(', ')]) }) : null,
+      a.failed.length ? h('p', { class: 'dash-bad', text: a.failed.map((f) => `${f.name}: ${f.why}`).join(' · ') }) : null);
   }
 
   /** Os dois gráficos da Visão geral. */
@@ -254,6 +271,7 @@ export class GithubData {
           x.canForce ? h('button', { class: 'dash-btn', type: 'button', text: tr('Usar a versão do GitHub'), on: { click: () => void this.force(x) } }) : null,
           newSession ? h('button', { class: 'dash-btn', type: 'button', text: tr('Abrir agente'), on: { click: () => newSession(x.path) } }) : null)))) : null,
       remote,
+      admin && d.autoPull ? this.autoCard(d.autoPull) : null,
       h('section', { class: 'dash-stats' },
         stat(tr('Projetos'), String(d.projects.length), tr('com git nesta máquina')),
         stat(tr('Commits'), String(totals.commits), tr('últimos 14 dias')),

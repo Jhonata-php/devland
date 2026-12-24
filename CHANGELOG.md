@@ -10,6 +10,10 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Novo
+
+- **Puxar automático (GitHub):** escolha o intervalo (15 minutos a 1 dia). Pasta com agente trabalhando fica para a volta seguinte.
+
 ### Melhorado
 
 - **Barra lateral nova:** páginas em grupos, ícones destacados, botão **Novo agente** no alto e perfil em cartão.

@@ -26,6 +26,7 @@ import type { LocalAi } from '../ai/local';
 import { handleOpenAi } from '../ai/openai';
 import { mcpCatalog, type McpStore } from '../accounts/mcp';
 import { createPr, githubUser, listProjects, mergePr, projectDetail, projectInfo, pull, useRemote, pushBranch, refreshRemotes, ACTIVITY_DAYS } from '../github/projects';
+import { pullError, type AutoPull } from '../github/autopull';
 import { addDays } from '../../shared/daystats';
 import type { DevRunner } from '../preview/devrun';
 import { parsePort, type Preview } from './preview';
@@ -103,6 +104,8 @@ export interface ApiDeps {
   localAi?: LocalAi;
   /** Pastas dos projetos para a página GitHub (salas do escritório e, no Cloud, /workspace/*). */
   projectDirs?: () => string[];
+  /** Puxar automático da página GitHub (github/autopull.ts). */
+  autoPull?: AutoPull;
   /** Conectores MCP do Claude Code (accounts/mcp.ts): só admin ou o próprio computador. */
   mcp?: McpStore;
   /** Executável do gh (conta do GitHub conectada), quando existe. */
@@ -729,7 +732,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       Promise.all([listProjects(deps.projectDirs?.() ?? []), githubUser(deps.ghBin)])
         .then(([projects, github]) => {
           const tokensByProject = [...byProject].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 8).map(([name, tokens]) => ({ name, tokens }));
-          sendJson(res, 200, { days, projects, github, ghAvailable: !!deps.ghBin, tokensByProject });
+          sendJson(res, 200, { days, projects, github, ghAvailable: !!deps.ghBin, tokensByProject, autoPull: deps.autoPull?.view() });
         })
         .catch((err: Error) => sendJson(res, 500, { error: err.message }));
       return true;
@@ -788,6 +791,18 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
       else methodNotAllowed(res, 'GET');
       return true;
     }
+    if (path === '/api/dash/autopull' && method === 'POST') {
+      const admin = isRemote(req) ? !!deps.remote?.isAdmin?.(req) : isLoopbackHost(req.headers.host);
+      if (!admin) sendJson(res, 403, { error: tr('Só admin.') });
+      else
+        readJson(req)
+          .then((b) => {
+            const ok = !!deps.autoPull?.setMinutes(Number((b as { minutes?: unknown }).minutes));
+            sendJson(res, ok ? 200 : 400, ok ? { ok: true } : { error: tr('intervalo inválido') });
+          })
+          .catch((err) => fail(res, err));
+      return true;
+    }
     if (path === '/api/dash/pull' && method === 'POST') {
       // Puxar (ou usar a versão do GitHub) num projeto da lista: só quem administra (Cloud) ou o próprio computador.
       const admin = isRemote(req) ? !!deps.remote?.isAdmin?.(req) : isLoopbackHost(req.headers.host);
@@ -799,13 +814,7 @@ export function createApiHandler(deps: ApiDeps): (req: IncomingMessage, res: Ser
             if (!(deps.projectDirs?.() ?? []).includes(dir)) return sendJson(res, 400, { error: tr('projeto desconhecido') });
             const why = await ((b as { force?: unknown }).force === true ? useRemote(dir) : pull(dir));
             if (!why) return sendJson(res, 200, { ok: true });
-            const error = {
-              fetch: tr('não deu para falar com o GitHub (confira a conta conectada e o acesso ao repositório)'),
-              noremote: tr('o repositório no GitHub não tem branch principal'),
-              branch: tr('você está em outra branch, com trabalho que não está na principal'),
-              conflict: tr('o que você alterou aqui conflita com o que mudou no GitHub'),
-              other: tr('o git recusou a atualização'),
-            }[why];
+            const error = pullError(why);
             // canForce: faz sentido oferecer "usar a versão do GitHub".
             sendJson(res, 409, { error, canForce: why === 'branch' || why === 'conflict' || why === 'other' });
           })
