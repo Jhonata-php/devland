@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setQuiet } from '../log';
 import { tempDir } from '../test/fixtures';
 import { compareVersions, MANUAL_GAP_MS, parseGithubRepo, parseVersion, UpdateChecker, type UpdateCheckerOptions } from './checker';
@@ -207,6 +207,23 @@ describe('UpdateChecker', () => {
       expect(fork.status()).toMatchObject({ state: 'pending', latest: undefined });
     } finally {
       tmp.cleanup();
+    }
+  });
+});
+
+describe('relógio da atualização automática', () => {
+  it('uma verificação não o desliga', async () => {
+    vi.useFakeTimers();
+    try {
+      const checker = new UpdateChecker({ current: '1.0.0', repo: 'a/b', enabled: true, file: null, source: async () => ({ latest: '1.0.0' }), apply: async () => ({ ok: true }) });
+      const tick = vi.spyOn(checker, 'autoTick');
+      checker.startAuto();
+      await checker.check();
+      await vi.advanceTimersByTimeAsync(11 * 60_000);
+      expect(tick).toHaveBeenCalled();
+      checker.stop();
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

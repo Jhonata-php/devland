@@ -53,6 +53,22 @@ describe('puxar', () => {
     expect(git(mine, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
     expect(read('a.txt')).toBe('dois');
   });
+  it('o automático não troca de branch nem mexe em pasta ocupada', async () => {
+    git(mine, 'checkout', '-qb', 'nova');
+    publish('a.txt', 'dois');
+    expect(await pull(mine, undefined, { auto: { isBusy: () => false } })).toBe('stay');
+    expect(git(mine, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('nova');
+    git(mine, 'checkout', '-q', 'main');
+    expect(await pull(mine, undefined, { auto: { isBusy: () => true } })).toBe('busy');
+    expect(read('a.txt')).toBe('um');
+  });
+  it('dois pedidos juntos não perdem o que está sem commit', async () => {
+    commit(mine, 'meu.txt', 'x');
+    publish('a.txt', 'dois');
+    save(mine, 'meu.txt', 'sem commit');
+    expect(await Promise.all([pull(mine), pull(mine)])).toEqual([null, null]);
+    expect([read('a.txt'), read('meu.txt'), git(mine, 'stash', 'list')]).toEqual(['dois', 'sem commit', '']);
+  });
   it('em conflito não muda nada, e usar a versão do GitHub guarda o que havia', async () => {
     publish('a.txt', 'dois');
     commit(mine, 'meu.txt', 'x');

@@ -6,6 +6,7 @@
 import { startPreviewHost } from './http/preview-host';
 import './env-compat';
 import { McpStore } from './accounts/mcp';
+import { gitIdle } from './github/projects';
 import { AutoPull } from './github/autopull';
 import { LocalAi, LOCAL_ACCOUNT_DIR } from './ai/local';
 import { setAiAuth } from './ai/openai';
@@ -161,6 +162,8 @@ const updates = new UpdateChecker({
       }
     : undefined,
   canApply: () => true,
+  // O entrypoint marca como ruim a versão que não ficou de pé: o automático não a instala de novo.
+  isBad: (version) => existsSync(join(config.dataDir, 'app', `bad-${version}`)),
   autoFile: join(config.dataDir, 'auto-update.json'),
   onChange: () => late.office?.markDirty(),
 });
@@ -768,7 +771,8 @@ const autoPull = new AutoPull({
   dirs: projectDirs,
   isBusy: (dir) => {
     const { rooms, agents: open } = hub.current();
-    const inside = new Set(rooms.filter((r) => r.path === dir || r.path.startsWith(`${dir}/`)).map((r) => r.id));
+    // Vale também o agente aberto numa pasta acima (ex.: /workspace), que pode estar mexendo nesta.
+    const inside = new Set(rooms.filter((r) => r.path === dir || r.path.startsWith(`${dir}/`) || dir.startsWith(`${r.path}/`)).map((r) => r.id));
     return open.some((a) => inside.has(a.roomId) && (a.status === 'working' || a.status === 'shell' || a.status === 'waiting'));
   },
 });
@@ -1258,8 +1262,10 @@ function shutdown(signal: string): void {
   remoteListener?.close();
   // Atualização no Cloud: 75 pede ao entrypoint para subir só o servidor de novo, sem reiniciar o container.
   const code = signal === 'update' && process.env.DEVLAND_SUPERVISED === '1' ? 75 : 0;
-  server.close(() => process.exit(code));
-  setTimeout(() => process.exit(code), 1_500).unref();
+  // Um pull pela metade deixaria as alterações só no stash: espera o git terminar (até 8 s).
+  const exit = () => void Promise.race([gitIdle(), new Promise((ok) => setTimeout(ok, 8_000))]).then(() => process.exit(code));
+  server.close(exit);
+  setTimeout(exit, 1_500).unref();
 }
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));

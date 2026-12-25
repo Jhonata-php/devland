@@ -10,6 +10,17 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Corrigido
+
+- **Puxar (GitHub):** dois pedidos na mesma pasta agora esperam a vez, e um stash antigo não é mais aplicado. Antes dava para perder alterações sem commit.
+- **Puxar automático:** não troca mais de branch e respeita o agente aberto numa pasta acima.
+- **Atualização automática:** continuava desligada depois da primeira verificação. Agora funciona e não reinstala uma versão que não subiu.
+
+### Segurança
+
+- **Cloud:** o `git` usado pela cidade dos projetos e pelo `@` da caixa de mensagem agora roda como o usuário dos agentes, não como o servidor.
+- **Prévia:** um endereço inválido responde com erro em vez de derrubar o servidor.
+
 ### Novo
 
 - **Puxar automático (GitHub):** escolha o intervalo (15 minutos a 1 dia). Pasta com agente trabalhando fica para a volta seguinte.

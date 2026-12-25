@@ -98,6 +98,8 @@ export interface UpdateCheckerOptions {
   apply?: () => Promise<{ ok: true } | { ok: false; error: string; needsImage?: true }>;
   /** Cloud: a conexão com o Velix já foi configurada (a tela mostra o botão ou o formulário). */
   canApply?: () => boolean;
+  /** Versão que já falhou ao subir (só o automático a evita; "Atualizar agora" continua podendo). */
+  isBad?: (version: string) => boolean;
   /** Cloud: onde guardar a escolha de atualizar sozinho; null = só em memória (testes). */
   autoFile?: string | null;
   /** Versão em uso (package.json). */
@@ -202,7 +204,7 @@ export class UpdateChecker {
     // Com o automático ligado a lista de versões é relida a cada hora (não só a cada 6 h).
     if (!this.cache || now - this.cache.checkedAt > 60 * 60_000) await this.check();
     const s = this.status();
-    if (!s.available || s.applyingSince) return;
+    if (!s.available || s.applyingSince || this.opts.isBad?.(s.latest!)) return;
     this.lastAutoAttempt = now;
     const r = await this.apply();
     if (r.ok) log.info(tr('Atualizando sozinho para a v{0}.', [s.latest]));
@@ -360,7 +362,8 @@ export class UpdateChecker {
   }
 
   private schedule(ms: number): void {
-    this.stop();
+    // Só o relógio da consulta: parar tudo aqui desligava a atualização automática na primeira verificação.
+    if (this.timer) clearTimeout(this.timer);
     this.timer = setTimeout(() => void this.check(), Math.min(ms, 2 ** 31 - 1));
     this.timer.unref?.();
   }
@@ -370,7 +373,7 @@ export class UpdateChecker {
     const s = this.status();
     if (!s.available || s.latest === this.announced) return;
     this.announced = s.latest;
-    log.info(tr('⬆️  Nova versão do DevLand: v{0} (em uso: v{1}). Novidades: {2}', [s.latest, this.opts.current, s.url]));
+    log.info(tr('⬆️  Nova versão do DevLand: v{0} (em uso: v{1}). Novidades: {2}', [s.latest, this.opts.current, safeReleaseUrl(s.url, this.opts.repo!)]));
   }
 }
 

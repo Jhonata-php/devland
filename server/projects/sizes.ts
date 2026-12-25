@@ -3,15 +3,17 @@
 // repositório git (ou no Docker, sem acesso à pasta), o número fica null e o prédio usa o tamanho mínimo.
 import { execFile } from 'node:child_process';
 import type { ProjectSize } from '../../shared/projects';
+import { runAsOptions } from '../spawn/runas';
 
 const CACHE_MS = 10 * 60_000;
 const TIMEOUT_MS = 5_000;
 
 export type GitRunner = (cwd: string, args: string[]) => Promise<string | null>;
 
+// Como o usuário dos agentes: a configuração do git é deles e pode mandar rodar programas (core.fsmonitor).
 const runGit: GitRunner = (cwd, args) =>
   new Promise((resolve) => {
-    execFile('git', ['-C', cwd, ...args], { timeout: TIMEOUT_MS, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (err, out) =>
+    execFile('git', ['-C', cwd, ...args], { timeout: TIMEOUT_MS, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true, ...runAsOptions(process.env) }, (err, out) =>
       resolve(err ? null : out),
     );
   });

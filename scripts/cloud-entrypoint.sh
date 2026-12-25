@@ -54,6 +54,8 @@ while :; do
   # O sinal interrompe o wait: espera o servidor terminar de fechar.
   if [ "$stopping" = 1 ]; then
     wait "$child" 2>/dev/null || true
+    # Parado de propósito antes dos 60 s: a versão não é ruim.
+    rm -f /data/app/booting
     exit 0
   fi
   [ "$code" = 75 ] && continue

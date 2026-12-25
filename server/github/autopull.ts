@@ -15,6 +15,8 @@ export function pullError(why: PullFail): string {
     branch: tr('você está em outra branch, com trabalho que não está na principal'),
     conflict: tr('o que você alterou aqui conflita com o que mudou no GitHub'),
     other: tr('o git recusou a atualização'),
+    stay: tr('a pasta está em outra branch, e o automático não troca de branch'),
+    busy: tr('há um agente trabalhando nesta pasta'),
   }[why];
 }
 
@@ -33,7 +35,7 @@ export interface AutoPullDeps {
   now?: () => number;
   /** Só para testes. */
   list?: (dirs: string[]) => Promise<{ name: string; path: string; url?: string }[]>;
-  pull?: (dir: string) => Promise<PullFail | null>;
+  pull?: (dir: string, isBusy: () => boolean) => Promise<PullFail | null>;
 }
 
 export class AutoPull {
@@ -76,8 +78,10 @@ export class AutoPull {
         if (!this.state.minutes) return;
         if (this.deps.isBusy(p.path)) busy.push(p.name);
         else {
-          const why = await (this.deps.pull ?? pull)(p.path);
-          if (why) failed.push({ name: p.name, why });
+          const isBusy = () => this.deps.isBusy(p.path);
+          const why = await (this.deps.pull ?? ((dir) => pull(dir, undefined, { auto: { isBusy } })))(p.path, isBusy);
+          if (why === 'busy') busy.push(p.name);
+          else if (why) failed.push({ name: p.name, why });
         }
       }
       if (!this.state.minutes) return;

@@ -103,11 +103,28 @@ export function refreshRemotes(dirs: readonly string[], now = Date.now(), run: R
   for (const dir of dirs.slice(0, 30)) {
     if (now - (fetchedAt.get(dir) ?? 0) < FETCH_EVERY_MS || !existsSync(join(dir, '.git'))) continue;
     fetchedAt.set(dir, now);
-    void run('git', ['fetch', '--quiet', '--no-tags'], dir);
+    void locked(dir, () => run('git', ['fetch', '--quiet', '--no-tags'], dir));
   }
 }
 
-export type PullFail = 'fetch' | 'noremote' | 'branch' | 'conflict' | 'other';
+export type PullFail = 'fetch' | 'noremote' | 'branch' | 'conflict' | 'other' | 'stay' | 'busy';
+
+// Uma operação de git por vez em cada pasta: dois pulls juntos (o automático e o botão) apagavam o que estava sem commit.
+const queues = new Map<string, Promise<unknown>>();
+function locked<T>(dir: string, task: () => Promise<T>): Promise<T> {
+  const next = (queues.get(dir) ?? Promise.resolve()).then(task, task);
+  const tail = next.catch(() => {});
+  queues.set(dir, tail);
+  void tail.then(() => {
+    if (queues.get(dir) === tail) queues.delete(dir);
+  });
+  return next;
+}
+
+/** Resolve quando não houver git mexendo em nenhuma pasta (o encerramento espera por isto). */
+export async function gitIdle(): Promise<void> {
+  while (queues.size) await Promise.all(queues.values());
+}
 
 type Git = (...args: string[]) => Promise<string | null>;
 
@@ -125,15 +142,27 @@ async function fetchBase(git: Git): Promise<{ base: string } | { why: PullFail }
  * Traz a última versão da branch principal do GitHub para a pasta, sem perder nada: avança; se há commits só daqui,
  * eles vão para cima da versão nova; o que está sem commit é guardado e devolvido. Em conflito, volta como estava.
  * Numa outra branch, só troca para a principal se não houver nada só nela. Devolve o motivo (null = atualizou).
+ * Com `auto` (o puxar automático), nunca troca de branch e desiste se um agente começou a trabalhar na pasta.
  */
-export async function pull(dir: string, run: Run = slowRun): Promise<PullFail | null> {
+export function pull(dir: string, run: Run = slowRun, opts: PullOptions = {}): Promise<PullFail | null> {
+  return locked(dir, () => pullNow(dir, run, opts));
+}
+
+export interface PullOptions {
+  auto?: { isBusy(): boolean };
+}
+
+async function pullNow(dir: string, run: Run, { auto }: PullOptions): Promise<PullFail | null> {
   const git: Git = (...args) => run('git', args, dir);
   const found = await fetchBase(git);
   if ('why' in found) return found.why;
   const { base } = found;
   const target = `origin/${base}`;
+  // O fetch pode demorar: confere de novo antes de mexer nos arquivos.
+  if (auto?.isBusy()) return 'busy';
   const dirty = async () => !!(await git('status', '--porcelain', '--untracked-files=no'))?.trim();
   if ((await git('rev-parse', '--abbrev-ref', 'HEAD'))?.trim() !== base) {
+    if (auto) return 'stay';
     if ((await dirty()) || (await git('merge-base', '--is-ancestor', 'HEAD', target)) === null) {
       await git('fetch', 'origin', `${base}:${base}`); // ao menos a main local fica em dia
       return 'branch';
@@ -143,8 +172,11 @@ export async function pull(dir: string, run: Run = slowRun): Promise<PullFail | 
   if ((await git('merge', '--ff-only', target)) !== null) return null;
   const before = (await git('rev-parse', 'HEAD'))?.trim();
   if (!before) return 'other';
-  const stashed = await dirty();
-  if (stashed && (await git('stash', 'push', '--quiet')) === null) return 'other';
+  // Só se devolve o stash criado aqui: sem nada para guardar, o `stash push` sai com sucesso e o `pop` pegaria um antigo.
+  const top = async () => (await git('rev-parse', '--verify', '--quiet', 'refs/stash'))?.trim() ?? '';
+  const previous = await top();
+  if ((await dirty()) && (await git('stash', 'push', '--quiet')) === null) return 'other';
+  const stashed = (await top()) !== previous;
   const rebased = (await git('rebase', '--rebase-merges', target)) !== null;
   if (!rebased) await git('rebase', '--abort');
   if (stashed && (await git('stash', 'pop', '--quiet')) === null) {
@@ -160,7 +192,11 @@ export async function pull(dir: string, run: Run = slowRun): Promise<PullFail | 
  * Deixa a pasta igual à branch principal do GitHub, a pedido da pessoa. O que havia só aqui continua guardado: o que
  * estava sem commit no `git stash` e os commits em branches `devland-backup-…`.
  */
-export async function useRemote(dir: string, run: Run = slowRun, now = Date.now()): Promise<PullFail | null> {
+export function useRemote(dir: string, run: Run = slowRun, now = Date.now()): Promise<PullFail | null> {
+  return locked(dir, () => useRemoteNow(dir, run, now));
+}
+
+async function useRemoteNow(dir: string, run: Run, now: number): Promise<PullFail | null> {
   const git: Git = (...args) => run('git', args, dir);
   const found = await fetchBase(git);
   if ('why' in found) return found.why;
@@ -226,7 +262,11 @@ const slowRun: Run = (file, args, cwd) =>
  * Envia a branch atual ao GitHub (`git push -u origin HEAD`). Com alterações sem commit e uma mensagem, faz o commit
  * antes (`git add -A`, respeitando o .gitignore). Devolve a branch e quantos arquivos entraram no commit.
  */
-export async function pushBranch(dir: string, message: string | undefined, run: Run = slowRun): Promise<{ branch: string; committed: number }> {
+export function pushBranch(dir: string, message: string | undefined, run: Run = slowRun): Promise<{ branch: string; committed: number }> {
+  return locked(dir, () => pushNow(dir, message, run));
+}
+
+async function pushNow(dir: string, message: string | undefined, run: Run): Promise<{ branch: string; committed: number }> {
   const branch = (await run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], dir))?.trim();
   if (!branch || branch === 'HEAD') throw new Error('detached');
   let committed = 0;

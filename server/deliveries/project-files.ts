@@ -10,6 +10,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { tr } from '../../shared/i18n';
+import { runAsOptions } from '../spawn/runas';
 
 /** Quantos caminhos uma lista leva (o que passar fica de fora, com `truncated`). */
 export const PROJECT_FILES_MAX = 20_000;
@@ -46,6 +47,8 @@ function gitFiles(root: string): string[] | undefined {
       timeout: 5_000,
       maxBuffer: 64 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'ignore'],
+      // Como o usuário dos agentes: a configuração do git é deles e pode mandar rodar programas (core.fsmonitor).
+      ...runAsOptions(process.env),
     });
     return out.toString('utf8').split('\0').filter(Boolean);
   } catch {

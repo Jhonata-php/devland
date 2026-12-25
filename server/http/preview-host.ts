@@ -49,7 +49,13 @@ function page(res: ServerResponse, status: number, text: string): void {
 export function startPreviewHost(opts: { port: number; host: string; preview: Preview; log?: (msg: string) => void }): http.Server {
   const { preview } = opts;
   const server = http.createServer((req, res) => {
-    const url = new URL(req.url ?? '/', 'http://x');
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', 'http://x');
+    } catch {
+      // `//` e afins não formam uma URL: sem isto, o pedido derrubava o servidor.
+      return page(res, 400, 'Pedido inválido.');
+    }
     if (url.pathname === '/__devland/open') {
       const t = url.searchParams.get('t') ?? '';
       if (!preview.portOfToken(t)) return page(res, 403, 'Link da prévia inválido ou vencido: abra a prévia de novo pelo DevLand.');

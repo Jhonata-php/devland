@@ -4990,6 +4990,8 @@ export const FR: Readonly<Record<string, string>> = {
   "há commits aqui e no GitHub (as duas versões divergiram)": "il y a des commits ici et sur GitHub (les deux versions ont divergé)",
   "há arquivos alterados sem commit que o GitHub também mudou": "des fichiers modifiés sans commit ont aussi changé sur GitHub",
   "o git recusou a atualização": "git a refusé la mise à jour",
+  'a pasta está em outra branch, e o automático não troca de branch': 'le dossier est sur une autre branche, et la mise à jour automatique ne change pas de branche',
+  'há um agente trabalhando nesta pasta': 'un agent travaille dans ce dossier',
   "o repositório no GitHub não tem branch principal": "le dépôt GitHub n’a pas de branche principale",
   "você está em outra branch, com trabalho que não está na principal": "vous êtes sur une autre branche, avec du travail absent de la principale",
   "o que você alterou aqui conflita com o que mudou no GitHub": "vos modifications ici sont en conflit avec ce qui a changé sur GitHub",
