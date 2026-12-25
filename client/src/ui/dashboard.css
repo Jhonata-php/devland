@@ -62,7 +62,7 @@
 
 /* ---------- conteúdo ---------- */
 .dash-body { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
-.dash-main { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; scroll-behavior: smooth; }
+.dash-main { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; overflow-x: hidden; scroll-behavior: smooth; }
 .dash-page { max-width: 1680px; margin: 0 auto; padding: 32px clamp(20px, 3vw, 48px) 64px; display: flex; flex-direction: column; gap: 20px; }
 .dash-page.is-enter { animation: dash-in 0.25s ease both; }
 @keyframes dash-in { from { opacity: 0; transform: translateY(6px); } }
@@ -1299,7 +1299,10 @@ html .ui-chats__item { border-radius: 16px; background: #16181a; }
 
 @media (max-width: 900px) {
   .dash-top, .dash.is-map .dash-top { background: #0d0e0f !important; }
-  .dash-top .dash-btn { width: 40px; height: 40px; border-radius: 12px; background: var(--d-card); }
+  .dash-top .dash-btn { width: 40px; height: 40px; border-radius: 12px; }
+  /* O "+" (e o de atualizar) mantém o verde: com o fundo dos outros, o sinal escuro sumia. */
+  .dash-top .dash-btn:not(.dash-btn--primary) { background: var(--d-card); }
+  .dash-top .dash-btn--primary .dash-only-sm { font-size: 22px; line-height: 1; }
   .dash-page { padding: 16px 14px 32px; gap: 14px; }
   .dash-head { gap: 10px; margin-bottom: 0; }
   .dash-head p { margin-top: 4px; font-size: 14px; }
@@ -1485,3 +1488,11 @@ html.theme-light .dash .dash-sheet[open] { background: #f7f6f3; }
 .dash .dash-autopull select { min-height: 40px; padding: 0 12px; border: 1px solid var(--d-line2); border-radius: 10px; background: var(--d-card2); color: var(--d-txt); font: inherit; }
 .dash .dash-autopull p { margin: 10px 0 0; font-size: 13px; }
 @media (max-width: 600px) { .dash .dash-autopull select { width: 100%; } }
+/* Configurações no celular: folha que sobe da borda de baixo, por cima da barra de abas. */
+@media (max-width: 900px) {
+  html.is-panel .ui-root .ui-popover.ui-settings:popover-open, html.is-panel .ui-root .ui-popover.ui-settings.is-open { position: fixed; top: auto !important; bottom: 0 !important; left: 0 !important; right: 0 !important; width: 100%; max-width: 100%; height: auto !important; max-height: calc(100dvh - env(safe-area-inset-top) - 12px) !important; margin: 0; padding: 0 0 calc(16px + env(safe-area-inset-bottom)); overflow-y: auto; overscroll-behavior: contain; border-width: 1px 0 0; border-radius: 22px 22px 0 0; animation: dash-sheet-up 0.24s ease-out; }
+  html.is-panel .ui-root .ui-settings .ui-popover__head { background: #1a1a18; border-radius: 22px 22px 0 0; padding-top: 22px; }
+  html.is-panel .ui-root .ui-settings .ui-popover__head::before { content: ''; position: absolute; top: 8px; left: 50%; width: 38px; height: 4px; margin-left: -19px; border-radius: 99px; background: rgba(127, 127, 127, 0.45); }
+  html.theme-light.is-panel .ui-root .ui-settings .ui-popover__head { background: #fff; }
+}
+@media (prefers-reduced-motion: reduce) { html.is-panel .ui-root .ui-popover.ui-settings:popover-open { animation: none; } }

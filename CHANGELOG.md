@@ -10,6 +10,11 @@ do meio (0.**3**.0).
 
 ## [Não lançado]
 
+### Visual
+
+- **Configurações no celular:** agora sobem de baixo e cobrem a barra de abas, sem cortar o conteúdo.
+- **Início no celular:** a dica do gráfico não faz mais a página rolar para o lado, e o botão **+** do topo voltou a aparecer.
+
 ### Corrigido
 
 - **Puxar (GitHub):** dois pedidos na mesma pasta agora esperam a vez, e um stash antigo não é mais aplicado. Antes dava para perder alterações sem commit.

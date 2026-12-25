@@ -73,7 +73,10 @@ export function barChart(values: number[], labels: string[], color: string, fmt:
     g.addEventListener('pointerenter', () => {
       tip.replaceChildren(h('b', { text: fmt(v) }), h('span', { text: ` ${unit} · ${labels[i]}` }));
       tip.hidden = false;
-      tip.style.left = `${((i + 0.5) / n) * 100}%`;
+      // A dica desliza junto da posição: na última barra ela saía da tela e a página passava a rolar para o lado.
+      const at = ((i + 0.5) / n) * 100;
+      tip.style.left = `${at}%`;
+      tip.style.transform = `translate(-${at}%, -100%)`;
       g.classList.add('is-hover');
     });
     g.addEventListener('pointerleave', () => {
